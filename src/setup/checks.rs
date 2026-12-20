@@ -1,0 +1,92 @@
+//! Checks before an installation.
+
+use super::files::Paths;
+use super::units::SERVICE;
+use crate::control::{ctl, uid, Mode};
+use crate::metrics::Kernel;
+use crate::{control, err, read, Result};
+use std::fs;
+use std::path::Path;
+
+pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
+    crate::termination::check_support()?;
+    for p in paths.files() {
+        if p.symlink_metadata().is_ok() {
+            return err(format!(
+                "{} already exists. Remove the old installation first.",
+                p.display()
+            ));
+        }
+    }
+    let kernel = Kernel::default();
+    let root = kernel.root();
+    if !root.join("cgroup.controllers").is_file() {
+        return err("No cgroup v2 hierarchy under /sys/fs/cgroup");
+    }
+    if control::state_path(mode.systemd())?.exists() {
+        return err("Ramwache is already running or was not stopped cleanly");
+    }
+    if mode.systemd() {
+        let v = ctl(&["show", "-p", "Version", "--value"])?;
+        let major = v
+            .split(|c: char| !c.is_ascii_digit())
+            .next()
+            .and_then(|s| s.parse::<u32>().ok())
+            .unwrap_or(0);
+        if major < 247 {
+            return err("systemd 247 or newer required");
+        }
+        for op in ["list-units", "list-unit-files"] {
+            let entries = ctl(&[op, "--all", "--plain", "--no-legend"])?;
+            if entries
+                .lines()
+                .filter_map(|line| line.split_whitespace().next())
+                .any(|x| x == SERVICE || (mode == Mode::Private && x == mode.name()))
+            {
+                return err("A Ramwache unit already exists");
+            }
+        }
+        if let Ok(g) = control::group(&kernel, mode) {
+            if read(&g.join("memory.high"))? != "max" {
+                return err("Existing limit is kept. Use install --only-run if needed");
+            }
+        }
+    } else {
+        if root.join(mode.name()).exists() {
+            return err("The cgroup ramwache.apps already exists. Check it before installing");
+        }
+        if !read(&root.join("cgroup.controllers"))?
+            .split_whitespace()
+            .any(|s| s == "memory")
+        {
+            return err("Memory controller missing");
+        }
+        if !read(&root.join("cgroup.subtree_control"))?
+            .split_whitespace()
+            .any(|s| s == "memory")
+        {
+            let conf = fs::read_to_string("/etc/conf.d/ramwache").unwrap_or_default();
+            if !conf.lines().any(|l| {
+                matches!(
+                    l.trim(),
+                    "ramwache_enable_memory=yes" | "ramwache_enable_memory=\"yes\""
+                )
+            }) {
+                return err("Memory controller not active for subgroups. Check the option ramwache_enable_memory=yes in /etc/conf.d/ramwache");
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn root_with_systemd(action: &str) -> Result<()> {
+    if uid()? != 0 {
+        return err(format!(
+            "{action} needs administrator rights, so run it with sudo"
+        ));
+    }
+    if !Path::new("/run/systemd/system").is_dir() {
+        return err("No systemd found. Use install-openrc on OpenRC");
+    }
+    Ok(())
+}

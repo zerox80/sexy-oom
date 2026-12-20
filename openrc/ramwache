@@ -1,0 +1,45 @@
+#!/sbin/openrc-run
+# Ramwache Rust 2
+description="Soft RAM limit for the programs in ramwache.apps"
+supervisor="supervise-daemon"
+command="/usr/local/bin/ramwache"
+# ramwache_scope=system: from the kill line on, end any process of the machine, root's too.
+command_args="_serve ramwache.apps ${ramwache_reserve:-15} ${ramwache_kill_at:-90} ${ramwache_scope:-group}"
+respawn_delay=8
+respawn_max=3
+respawn_period=90
+rwroot=/sys/fs/cgroup
+rwgroup="$rwroot/ramwache.apps"
+
+depend() {
+    need localmount
+    after cgroups
+}
+
+start_pre() {
+    if [ ! -f "$rwroot/cgroup.controllers" ] || ! grep -qw memory "$rwroot/cgroup.controllers"; then
+        eerror "Ramwache needs cgroup v2 with the memory controller."
+        return 1
+    fi
+    if ! grep -qw memory "$rwroot/cgroup.subtree_control"; then
+        if [ "${ramwache_enable_memory:-no}" != yes ]; then
+            eerror "Allow it first with ramwache_enable_memory=yes in /etc/conf.d/ramwache."
+            return 1
+        fi
+        printf '%s\n' '+memory' > "$rwroot/cgroup.subtree_control" || return 1
+    fi
+    [ -d "$rwgroup" ] || mkdir "$rwgroup" || return 1
+    if [ ! -w "$rwgroup/memory.high" ]; then
+        eerror "memory.high is not writable here."
+        return 1
+    fi
+    if [ "$(cat "$rwgroup/memory.high")" != max ] && [ ! -e /run/ramwache-rs.state ]; then
+        eerror "This group already has a MemoryHigh."
+        return 1
+    fi
+}
+
+stop_post() {
+    "$command" _reset ramwache.apps || return 1
+    rmdir "$rwgroup" 2>/dev/null || :
+}

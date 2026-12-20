@@ -1,0 +1,40 @@
+[package]
+name = "ramwache"
+version = "3.2.0"
+edition = "2021"
+rust-version = "1.80"
+description = "Adaptive RAM reserve for Linux with zram, systemd and OpenRC"
+license = "MIT"
+repository = "https://github.com/zerox80/sexy-oom"
+publish = false
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = "symbols"
+
+# All lints are set to "warn": they report, but they never fail a build.
+[lints.rust]
+unused = { level = "warn", priority = -1 }
+rust_2018_idioms = { level = "warn", priority = -1 }
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+single_use_lifetimes = "warn"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+nursery = { level = "warn", priority = -1 }
+cargo = { level = "warn", priority = -1 }
+# A guard must not crash.
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+# Sizes and shares only become floating point numbers for display.
+cast_precision_loss = "allow"

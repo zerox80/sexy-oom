@@ -1,0 +1,41 @@
+//! Options of the install commands.
+
+use crate::control::Mode;
+use crate::policy::{reserve, DEFAULT_RESERVE};
+use crate::termination::DEFAULT_KILL_AT;
+use crate::{err, policy, termination, Result};
+use std::ffi::OsString;
+
+pub fn options(action: &str, args: &[OsString]) -> Result<(Mode, u8, u8)> {
+    let openrc = action == "install-openrc";
+    let mut mode = if openrc { Mode::OpenRc } else { Mode::Apps };
+    let mut pct = None;
+    let mut kill_at = DEFAULT_KILL_AT;
+    let mut a = args.iter();
+    while let Some(opt) = a.next() {
+        let mut value = || {
+            a.next()
+                .and_then(|x| x.to_str())
+                .ok_or("Percentage missing")
+        };
+        match opt.to_str() {
+            Some("--only-run") if action == "install" => mode = Mode::Private,
+            Some("--reserve") => pct = Some(reserve(value()?)?),
+            Some("--kill-at") => kill_at = termination::kill_at(value()?)?,
+            _ => return err("Unknown install option, see --help"),
+        }
+    }
+    // The reserve must be above the kill line, otherwise the soft limit only takes effect
+    // once processes are already being ended.
+    let least = policy::least_reserve(kill_at);
+    let pct = match pct {
+        Some(pct) if pct < least => {
+            return err(format!(
+                "With --kill-at {kill_at}, --reserve must be at least {least}"
+            ))
+        }
+        Some(pct) => pct,
+        None => DEFAULT_RESERVE.max(least),
+    };
+    Ok((mode, pct, kill_at))
+}
