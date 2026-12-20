@@ -348,10 +348,13 @@ I repeated the test with 3.2.0 on the same machine, again with a service of its 
 | --- | --- |
 | 14 processes, at first around 16 GiB per second | `Just before 90% RAM`: `SIGTERM` to all 14 at 7.37 GiB available, counted with 14.29 GiB. That was the lowest point. Tasks waited for memory for 0.09 seconds in total. |
 | 14 processes, together just under 4 GiB per second, about the pace of the original script | `Just before 90% RAM`: `SIGTERM` to all 14 at 6.83 GiB available, counted with 15.07 GiB, at a fall of 3.92 GiB per second. That was the lowest point, half a second later 19.4 GiB were available again. Tasks waited for memory for 0.001 seconds in total. |
+| The same once more, with 10 GiB of page cache instead of 7 | `Just before 90% RAM`: `SIGTERM` to all 14 at 6.40 GiB available, counted with 15.86 GiB, at a fall of 3.74 GiB per second. Tasks waited for memory for 0.15 seconds in total. |
+| 14 processes at around 4 GiB per second that stop by themselves at 9.1 GiB available | No action. When they stopped, the line was still more than a second away. |
+| 14 processes at around 2.3 GiB per second, next to 4 GiB of random data in tmpfs | No action down to the safety stop of the hogs at 5.4 GiB. RAM fell evenly and tasks waited for memory for 0.13 seconds in total, so there was no stall to react to. |
 
 In between there was a run that went wrong, and it is the reason for the second case in the table further up. With a first version that only knew the racing case, the same 14 processes at 3.3 GiB per second were not ended before the line at all. At 7.4 GiB available free memory was used up, RAM stood almost still for 0.75 seconds while the kernel was freeing pages, and with the fall slowed down like that it did not look very fast any more. The hogs ran into their own safety stop at 5.4 GiB, and tasks had waited for memory for 0.71 seconds. Whether free memory runs out before the line depends on how much of RAM the page cache holds at that moment. In the run from the table it held less, so the fall was never slowed.
 
-What these runs do not show: the stalling case has only been checked with simulated readings so far, not under real load. 3.2.0 has not run against the real installation with root yet. And as before, in the sealed-off environment the service can only end the test processes.
+What these runs do not show: the stalling case has only been checked with simulated readings so far, not under real load. I tried to provoke that stall again with the last two rows of the table, but in those runs the kernel kept up. 3.2.0 has not run against the real installation with root yet. And as before, in the sealed-off environment the service can only end the test processes.
 
 ## Changes in 3.2.0
 
