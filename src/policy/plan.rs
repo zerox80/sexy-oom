@@ -18,7 +18,10 @@ pub fn plan(s: &Sample, reserve: u8) -> Plan {
     let room = s.avail.saturating_sub(goal);
     let floor = (s.total / 10).min(GIB);
     let busy = s.sys_psi.is_some_and(Psi::busy) || s.app_psi.is_some_and(Psi::busy);
-    let budget = s.current.saturating_add(room).min(s.total - goal);
+    // The group may grow by the room that is left above the reserve. Page cache of the
+    // group is part of its use and of available RAM at the same time, so the sum can
+    // exceed all of RAM. A limit that high simply never takes hold.
+    let budget = s.current.saturating_add(room).min(s.total);
     let mut high = budget.max(floor).max(s.current);
     if s.app_psi.is_some_and(Psi::busy) {
         high = high.max(s.current.saturating_add((s.total / 200).min(32 * MIB)));

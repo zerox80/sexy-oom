@@ -61,6 +61,27 @@ fn no_double_counting() {
 }
 
 #[test]
+fn page_cache_of_the_group_does_not_close_the_limit_early() {
+    // The numbers of a real run: 30.84 GiB of RAM, the apps hold 23.3 GiB, but more
+    // than half of RAM is available, because much of that is page cache.
+    let mut s = Sample::example(0);
+    s.total = 31580 * MIB;
+    s.current = 23860 * MIB;
+    s.avail = 17960 * MIB;
+    let p = plan(&s, 15);
+    // The limit only takes hold once the reserve is reached, not 3 GiB into a hog.
+    let room = s.avail - percent(s.total, 15);
+    assert!(p.high >= (s.current + room).min(s.total));
+    assert!(p.high - s.current > 7 * GIB);
+    // Without that overlap it is use plus room, as before.
+    let expected = 12 * GIB + percent(16 * GIB, 5);
+    let high = plan(&Sample::example(15), 10).high;
+    assert!(high >= expected && high < expected + 65536);
+    // More than all of RAM is never set.
+    assert_eq!(plan(&Sample::example(60), 10).high, 16 * GIB);
+}
+
+#[test]
 fn exact_ten_percent() {
     let s = Sample::example(10);
     assert_eq!(s.avail, percent(16 * GIB, 10));
