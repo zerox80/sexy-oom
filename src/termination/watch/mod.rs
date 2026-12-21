@@ -3,6 +3,7 @@
 mod act;
 mod early;
 mod engage;
+mod rescue;
 #[cfg(test)]
 mod tests;
 
@@ -11,11 +12,11 @@ use super::census::census;
 use super::limits::{critical, high, GAP_CRITICAL, LOOKBACK, SNAPSHOT, SNAPSHOTS};
 use super::scope::Scope;
 use super::snapshot::{snapshot, Sizes, Snapshot};
-use super::stall::Stall;
+use super::stall::{frozen_us, Hang, Stall};
 use super::trend::Trend;
 use crate::metrics::Kernel;
 use crate::policy::WATCH;
-use crate::Result;
+use crate::{read, Result};
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
@@ -40,6 +41,9 @@ pub struct Watch {
     /// The highest pace of the last seconds and when it was measured.
     rush: (Duration, u64),
     stall: Stall,
+    hang: Hang,
+    /// In a hang, the next look at who causes it is taken from here on.
+    rescue_after: Duration,
     /// The group hit last, when, and how many of its processes are hit at least
     /// if it is up again right away.
     streak: Option<(String, Duration, usize)>,
@@ -64,6 +68,8 @@ impl Watch {
             pace: 0,
             rush: (Duration::ZERO, 0),
             stall: Stall::default(),
+            hang: Hang::default(),
+            rescue_after: Duration::ZERO,
             streak: None,
             notice: None,
         }
@@ -73,6 +79,11 @@ impl Watch {
     fn hold(&mut self, now: Duration, key: &str, text: String) {
         // As long as nothing can change, do not count all processes every second.
         self.scan_after = now + Duration::from_secs(5);
+        self.complain(key, text);
+    }
+
+    /// Why nothing is done, once per shortage.
+    fn complain(&mut self, key: &str, text: String) {
         if self.warned.as_deref() != Some(key) {
             eprintln!("{text}");
             self.notice = Some(text);
@@ -82,7 +93,6 @@ impl Watch {
 
     /// Below the line, note every 30 s how large each group is.
     fn remember(&mut self, k: &Kernel, scope: &Scope, now: Duration, total: u64) {
-        self.warned = None;
         self.was_critical = false;
         if now < self.snap_after {
             return;
@@ -136,9 +146,21 @@ impl Watch {
             self.rush = (now, self.fall);
         }
         self.trend.push(now, available);
+        // Without PSI in the kernel neither a stall nor a hang can be told.
+        let pressure = read(&k.proc.join("pressure/memory")).ok();
+        let hanging = pressure
+            .as_deref()
+            .and_then(frozen_us)
+            .and_then(|frozen| self.hang.lasting(now, frozen));
         if !high(total, available, self.kill_at) {
+            if hanging.is_none() {
+                self.warned = None;
+            }
             self.remember(k, scope, now, total);
-            return self.foresee(k, scope, clock, total, available);
+            if self.foresee(k, scope, clock, (total, available), pressure.as_deref())? {
+                return Ok(true);
+            }
+            return hanging.map_or(Ok(false), |lasted| self.rescue(k, scope, clock, lasted));
         }
         let urgent = critical(total, available, self.kill_at);
         let escalated = urgent && !self.was_critical;

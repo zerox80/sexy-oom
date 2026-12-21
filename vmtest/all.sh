@@ -10,7 +10,7 @@ if [ $# -eq 0 ] && [ "$distro" = alpine ]; then
     # Alpine is the OpenRC machine. The other scenarios need systemd.
     set -- openrc openrc-zram openrc-shared
 fi
-[ $# -gt 0 ] || set -- install zram nuke-tab nuke-root nuke-other stubborn browser shared slow-leak loader protected user-only handover build-step
+[ $# -gt 0 ] || set -- install zram nuke-tab nuke-root nuke-other stubborn browser shared slow-leak loader protected user-only handover build-step hang held switching
 failed=0
 for scenario in "$@"; do
     if out=$("$here/run.sh" "$distro" "$scenario" 2>&1); then

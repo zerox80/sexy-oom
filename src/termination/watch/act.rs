@@ -2,11 +2,15 @@
 
 use super::Watch;
 use crate::metrics::{ram, Kernel};
+use crate::policy::percent;
 use crate::termination::census::{Candidate, Census};
 use crate::termination::choice::{choose, Demand};
-use crate::termination::limits::{line, margin, minimum, AHEAD, AHEAD_FAST, MAX_VICTIMS, STREAK};
+use crate::termination::limits::{
+    line, margin, minimum, used_percent, AHEAD, AHEAD_FAST, HANG_RELIEF, MAX_VICTIMS, STREAK,
+};
 use crate::termination::scope::Scope;
 use crate::termination::snapshot::Sizes;
+use crate::termination::stall::{frozen_us, mostly};
 use crate::termination::strike::{describe, follow, term};
 use crate::{read, size, Result, MIB};
 use std::time::{Duration, Instant};
@@ -24,6 +28,9 @@ pub(super) struct Level {
     /// Before the line, and the reason is a stall. `fall` is the highest pace of
     /// the last seconds then.
     pub(super) stalled: bool,
+    /// The machine has been hanging for this long. That is the reason for the action
+    /// then, wherever available RAM is.
+    pub(super) hanging: Option<Duration>,
 }
 
 /// Who is hit and how sure that is.
@@ -43,6 +50,14 @@ pub(super) struct Target {
 /// least 32 MiB.
 pub(super) fn share(fall: u64, ms: u64) -> u64 {
     ((fall / 1000).saturating_mul(ms) / 4).max(32 * MIB)
+}
+
+/// Several processes are named by count and size only. Their numbers follow here.
+fn list(victims: &[Candidate]) {
+    if victims.len() > 1 {
+        let pids: Vec<String> = victims.iter().map(|p| p.pid.to_string()).collect();
+        eprintln!("PIDs: {}", pids.join(" "));
+    }
 }
 
 impl Watch {
@@ -76,9 +91,15 @@ impl Watch {
             }
         } else {
             let ahead = if level.fast { AHEAD_FAST } else { AHEAD };
-            short
+            let need = short
                 .saturating_add(margin(level.total))
-                .saturating_add(level.fall.saturating_mul(ahead))
+                .saturating_add(level.fall.saturating_mul(ahead));
+            // How much is missing in a hang cannot be read anywhere. If this was not
+            // enough, the next action hits twice as many processes.
+            let relief = level
+                .hanging
+                .map_or(0, |_| percent(level.total, HANG_RELIEF));
+            need.max(relief)
         };
         // Where the kernel is holding processes back, and at the line, the last
         // regular look counts too. Before the line and without a stall the last
@@ -99,6 +120,19 @@ impl Watch {
             (false, _) => String::new(),
         };
         let who = describe(victims);
+        if let Some(lasted) = level.hanging {
+            eprintln!(
+                "Hanging for {} s at {}% RAM, {} available, everything waits for memory | SIGTERM to {who}",
+                lasted.as_secs(),
+                used_percent(level.total, level.available),
+                size(level.available),
+            );
+            list(victims);
+            self.notice = Some(format!(
+                "The computer was hanging, everything waited for memory. Ended: {who}"
+            ));
+            return;
+        }
         let (place, text) = if level.high {
             ("At", "Low on RAM")
         } else if level.stalled {
@@ -111,10 +145,7 @@ impl Watch {
             "{place} {}% RAM, {left} available{speed} | SIGTERM to {who}",
             self.kill_at
         );
-        if victims.len() > 1 {
-            let pids: Vec<String> = victims.iter().map(|p| p.pid.to_string()).collect();
-            eprintln!("PIDs: {}", pids.join(" "));
-        }
+        list(victims);
         self.notice = Some(format!("{text}. Ended: {who}"));
     }
 
@@ -147,13 +178,22 @@ impl Watch {
         if level.high {
             self.budget.sent(at, target.guess);
         } else {
-            self.budget.lead(at);
+            self.budget.lead(at, target.guess);
         }
         let next = victims.len().saturating_mul(2).min(MAX_VICTIMS);
         self.streak = (!target.guess).then_some((target.group, at, next));
         self.report(&victims, level);
         let measure = || ram(&read(&k.proc.join("meminfo"))?);
-        follow(victims, scope, minimum(level.total), self.kill_at, measure);
+        // Whether everything has stood still since the signal as well.
+        let frozen = || frozen_us(&read(&k.proc.join("pressure/memory")).ok()?);
+        let before = level.hanging.and_then(|_| frozen());
+        let hanging = || {
+            let readings = before.zip(frozen());
+            readings.is_some_and(|(old, new)| mostly(clock.elapsed().saturating_sub(at), old, new))
+        };
+        let min = minimum(level.total);
+        follow(victims, scope, min, self.kill_at, measure, hanging);
+        self.hang.reset();
         Ok(true)
     }
 }

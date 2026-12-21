@@ -178,6 +178,64 @@ fn immediate_escalation_when_ram_turns_critical() {
     }
 }
 
+/// Far above the line, but everything stands still. `after` seconds later things
+/// move again.
+fn hanging(after: u64) -> Option<i32> {
+    let mut child = sleeper(true);
+    let handle = File::open(format!("/proc/{}", child.0.id())).unwrap();
+    let t = Temp::new();
+    let link = format!("/proc/self/fd/{}", handle.as_raw_fd());
+    symlink(link, t.0.join(child.0.id().to_string())).unwrap();
+    fs::create_dir(t.0.join("pressure")).unwrap();
+    let frozen = |dir: &Path, ms: u128| {
+        let new = dir.join("pressure/new");
+        let us = ms * 1000;
+        fs::write(&new, format!("some total={us}\nfull total={us}")).unwrap();
+        fs::rename(new, dir.join("pressure/memory")).unwrap();
+    };
+    let scope = Scope {
+        mode: Mode::Private,
+        owner: control::uid().unwrap(),
+        relative: "/".into(),
+        everything: false,
+        guess: false,
+    };
+    let mut w = Watch::new(90);
+    let start = Instant::now();
+    let clock = |secs| start.checked_sub(Duration::from_secs(secs)).unwrap();
+    level(&t.0, 400);
+    frozen(&t.0, 0);
+    let mut tick = |secs| w.tick(&t.kernel(), &scope, clock(secs), SMALL, 400 * KB);
+    assert!(!tick(0).unwrap());
+    frozen(&t.0, 16_000);
+    let dir = t.0.clone();
+    let moves = std::thread::spawn(move || {
+        let begin = Instant::now();
+        while begin.elapsed() < Duration::from_secs(after) {
+            sleep(Duration::from_millis(20));
+            frozen(&dir, 16_000 + begin.elapsed().as_millis());
+        }
+    });
+    assert!(tick(16).unwrap());
+    moves.join().unwrap();
+    let status = child.0.try_wait().unwrap();
+    status.and_then(|status| status.signal())
+}
+
+#[test]
+fn hang_that_outlasts_the_grace_period_ends_with_sigkill() {
+    if control::uid().unwrap() != 0 {
+        assert_eq!(hanging(4), Some(9));
+    }
+}
+
+#[test]
+fn no_escalation_when_the_hang_is_over() {
+    if control::uid().unwrap() != 0 {
+        assert_eq!(hanging(0), None);
+    }
+}
+
 #[test]
 fn held_fire_is_reported_once() {
     let t = Temp::new();

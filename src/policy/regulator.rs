@@ -32,8 +32,10 @@ impl Regulator {
                 // else fills RAM, they should be allowed to take their memory back.
                 new = *self.anchor.get_or_insert_with(|| new.min(old));
                 if s.app_psi.is_some_and(Psi::busy) {
-                    // If the group stalls at its limit, it gets some room once.
-                    new = new.saturating_add((s.total / 200).min(32 * MIB));
+                    // If the group stalls at its limit, it gets some room once. The kernel
+                    // rounds to whole pages. Any other value would come back changed and
+                    // look like one that somebody else has set.
+                    new = new.saturating_add((s.total / 200).min(32 * MIB)) & !65535;
                 }
             } else {
                 self.anchor = None;

@@ -54,4 +54,6 @@ with open(sys.argv[1], "w") as out:
     out.write("".join(f" {row[1]:.0f}" for row in steps))
     out.write("\nstalled per 0.25 s in ms:")
     out.write("".join(f" {(b[2] - a[2]) * 1000:.0f}" for a, b in zip(steps, steps[1:])))
+    out.write("\nof that with everything standing still:")
+    out.write("".join(f" {(b[3] - a[3]) * 1000:.0f}" for a, b in zip(steps, steps[1:])))
     out.write("\n")

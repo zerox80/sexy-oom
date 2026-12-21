@@ -82,7 +82,7 @@ fn early_action_keeps_its_distance_but_never_delays_the_line() {
     let s = Duration::from_secs;
     let mut b = Budget::default();
     assert!(b.may_lead(s(0)));
-    b.lead(s(10));
+    b.lead(s(10), false);
     // No second early action right away, but the action at the line is free.
     assert!(!b.may_lead(s(12)));
     assert!(b.rested(s(10), false));
