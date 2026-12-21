@@ -175,6 +175,25 @@ fn one_relief_for_stalled_group() {
 }
 
 #[test]
+fn relief_is_a_value_the_kernel_keeps_as_it_is() {
+    // A machine with 1.4 GiB: half a percent of that is not a whole number of pages.
+    let mut r = Regulator::default();
+    let mut s = Sample::example(0);
+    s.total = 1_477_932 * 1024;
+    s.current = GIB;
+    s.avail = percent(s.total, 12);
+    r.limit(0, &s, &plan(&s, 15), 15);
+    let before = r.last_high.unwrap();
+    s.app_psi = Some(Psi {
+        some: 12.0,
+        full: 3.0,
+    });
+    let high = r.limit(4, &s, &plan(&s, 15), 15).unwrap();
+    assert!(high > before);
+    assert_eq!(high % 4096, 0);
+}
+
+#[test]
 fn squeezed_group_keeps_its_limit() {
     let mut r = Regulator::default();
     let s = Sample::example(15);
