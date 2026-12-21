@@ -5,10 +5,13 @@ use super::mode::Mode;
 use super::reclaim::Reclaimer;
 use super::relay::Relay;
 use super::state::State;
+use super::systemctl::as_user;
 use super::target::Target;
 use crate::testing::Temp;
 use crate::{control, read, GIB, MIB};
 use std::fs;
+use std::os::unix::fs::MetadataExt;
+use std::process::Stdio;
 
 /// An empty target group in the test directory, still without a limit.
 fn target(t: &Temp) -> Target {
@@ -140,6 +143,28 @@ fn needs_systemd_247_or_newer() {
     for old in ["246", "246.13", "", "unknown"] {
         assert!(control::check_version(old).is_err(), "{old}");
     }
+}
+
+#[test]
+fn program_for_a_user_keeps_nothing_of_root() {
+    let me = fs::metadata("/proc/self").unwrap();
+    let child = as_user("/bin/sh", me.uid(), me.gid())
+        .args(["-c", "readlink /proc/$$/cwd; cat /proc/$$/stat"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let pid = child.id().to_string();
+    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    let (cwd, stat) = out.split_once('\n').unwrap();
+    assert_eq!(cwd, "/");
+    // After the name in brackets: state, parent, process group, session, terminal.
+    let fields: Vec<_> = stat
+        .rsplit_once(')')
+        .unwrap()
+        .1
+        .split_whitespace()
+        .collect();
+    assert_eq!(fields[2..5], [pid.as_str(), pid.as_str(), "0"]);
 }
 
 #[test]
