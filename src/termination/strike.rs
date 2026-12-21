@@ -62,13 +62,15 @@ pub(super) fn term(victims: Vec<Candidate>) -> io::Result<Vec<Candidate>> {
 }
 
 /// After the SIGTERM look 40 times per second. Whoever is still running after the
-/// grace period while the line is still reached gets SIGKILL. At critical RAM at once.
+/// grace period while the line is still reached, or while the machine still hangs,
+/// gets SIGKILL. At critical RAM at once.
 pub(super) fn follow(
     mut victims: Vec<Candidate>,
     scope: &Scope,
     min: u64,
     kill_at: u8,
     level: impl Fn() -> Result<(u64, u64)>,
+    hanging: impl Fn() -> bool,
 ) {
     let start = Instant::now();
     loop {
@@ -83,7 +85,7 @@ pub(super) fn follow(
         // If RAM keeps falling, do not wait for the full grace period.
         let urgent = measured.is_some_and(|(t, a)| critical(t, a, kill_at));
         let still = measured.is_some_and(|(t, a)| high(t, a, kill_at));
-        if urgent || (waited && still) {
+        if urgent || (waited && (still || hanging())) {
             victims.retain(|p| signal(&p.dir, Signal::Kill).is_ok());
             for p in &victims {
                 release(p.pid, &p.dir);

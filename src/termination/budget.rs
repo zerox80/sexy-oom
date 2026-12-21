@@ -7,7 +7,7 @@ use std::time::Duration;
 #[derive(Default)]
 pub struct Budget {
     last: Option<Duration>,
-    /// The last action taken just before the line.
+    /// The last action taken before the line.
     led: Option<Duration>,
     /// Actions without a visible culprit. Only these are capped per minute.
     guesses: VecDeque<Duration>,
@@ -25,10 +25,13 @@ impl Budget {
         self.rested(now, false) && !self.led.is_some_and(|t| now.saturating_sub(t) < GAP)
     }
 
-    /// An action just before the line. It does not delay an action at the line:
+    /// An action before the line. It does not delay an action at the line:
     /// if RAM keeps falling afterwards, it was not enough.
-    pub(super) const fn lead(&mut self, now: Duration) {
+    pub(super) fn lead(&mut self, now: Duration, guess: bool) {
         self.led = Some(now);
+        if guess {
+            self.guesses.push_back(now);
+        }
     }
 
     /// Without a visible culprit an action can hit a bystander. So there are only

@@ -51,6 +51,21 @@ pub(super) const LOOKBACK: std::ops::RangeInclusive<Duration> =
 /// only too fresh, after the rest up to the minimum age.
 pub(super) const PROBE_MS: u64 = 150;
 
+/// The machine hangs if everything stood still for memory for at least half of this
+/// long.
+pub(super) const HANG_SPAN: Duration = Duration::from_secs(5);
+
+/// From this long on a hang is ended. Moving a lot to zram or fetching a large program
+/// back can stop everything for a few seconds too, and then it goes on.
+pub(super) const HANG: Duration = Duration::from_secs(8);
+
+/// After hanging for this long, a process of the largest group is hit even if no
+/// culprit can be made out. Nobody can work with the machine any more by then.
+pub(super) const HANG_LONG: Duration = Duration::from_secs(15);
+
+/// An action against a hang frees at least this share of RAM in percent.
+pub(super) const HANG_RELIEF: u8 = 5;
+
 // Every 30 s remember how large each group is. Six of them reach back about three minutes.
 pub(super) const SNAPSHOT: Duration = Duration::from_secs(30);
 

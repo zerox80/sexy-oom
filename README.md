@@ -2,7 +2,7 @@
 
 sexy-oom is a RAM guard for Linux desktops and servers with zram. It is a single Rust program without external crates and replaces tools like earlyoom.
 
-**From 90% RAM in use, sexy-oom automatically ends processes from the group that caused the shortage: as many as needed. If a group is filling RAM very fast, all of its processes that are growing are ended in one action, and that already up to one second before the line or as soon as the machine starts to stall. With the installation for the whole machine this applies to all users and to root. Unsaved data can be lost.** The installation starts the service right away, even if 90% are already reached. Save your work first. With 16 GiB of usable RAM the threshold means 1.6 GiB or less of available RAM. The line can be moved at installation with `--kill-at`.
+**From 90% RAM in use, sexy-oom automatically ends processes from the group that caused the shortage: as many as needed. If a group is filling RAM very fast, all of its processes that are growing are ended in one action, and that already up to one second before the line or as soon as the machine starts to stall. If the whole machine hangs for eight seconds because everything waits for memory, sexy-oom ends something above the line too. With the installation for the whole machine this applies to all users and to root. Unsaved data can be lost.** The installation starts the service right away, even if 90% are already reached. Save your work first. With 16 GiB of usable RAM the threshold means 1.6 GiB or less of available RAM. The line can be moved at installation with `--kill-at`.
 
 Under systemd sexy-oom consists of two parts that work together:
 
@@ -50,6 +50,28 @@ The price: a program that allocates very fast and would have stopped by itself a
 
 In the log the three kinds of action start with `At 90% RAM`, `Just before 90% RAM` and `Stalling before 90% RAM`.
 
+### When the machine hangs above the line
+
+Both cases above need RAM to fall fast. A machine can also hang without that. If the programs in use need more memory than they get, the kernel moves the same pages to zram and back all the time. Then hardly anything gets done, available RAM stays where it is, and the line may never be reached.
+
+sexy-oom reads the `full` line in `/proc/pressure/memory` for that. It counts the time in which every task that had something to do was waiting for memory. The machine counts as hanging as long as that was at least half of the last five seconds.
+
+| The hang has lasted for | What happens |
+| --- | --- |
+| less than 8 seconds | Nothing. Moving a lot to zram or fetching a large program back can stop everything for a few seconds too. |
+| 8 seconds | `SIGTERM` to processes of the group that has grown the most in the last three minutes or so, the same way as in step 3 above. The ones with the highest score go first, until they add up to 5% of RAM. |
+| 15 seconds | If no group has grown noticeably, one process of the largest group is ended. |
+
+After two seconds `SIGKILL` follows if the process is still running and the machine is still hanging. Then the count starts again from zero, so the machine has at least eight seconds to recover. If the same group is hit again within 30 seconds, the minimum number of processes doubles.
+
+In these cases sexy-oom leaves a hang alone:
+
+- At least half of RAM is available. Then the waiting has another reason.
+- A group has reached at least 90% of a limit of its own, `memory.high` or `memory.max`, and accounts for at least half of the waiting. A container that needs more than it may have waits all the time, but nobody else notices. The soft limit of sexy-oom itself does not count as such a limit.
+- The group that has grown the most cannot be ended. Then there is a line in the log and a notice, once per hang.
+
+The action starts with `Hanging for 8 s at 78% RAM` in the log. Without PSI in the kernel it does not exist.
+
 ### Who can be hit
 
 The system service counts every group of the machine. Within the session of a user everything in `app.slice` and `background.slice` counts: started programs, terminal tabs, services of that user and groups that a program makes there itself, like the build steps of rootless podman. Outside of these two only scopes and `app-*.service` count, for example a terminal tab that a shell extension puts into `session.slice`. The session itself is left out: the desktop in `session.slice`, the login scope and the service manager of the user.
@@ -69,7 +91,7 @@ So that no uninvolved program has to pay for that:
 
 In both cases there is a line in the log and a desktop notice with the name of the consumer, once per shortage. The notice goes through `busctl` and the session bus. The system service stores its notices in `/run/sexy-oom/notice`, the user services show them. Under OpenRC there is only the log file `/var/log/sexy-oom.log`.
 
-**Important:** sexy-oom is meant to be the only guard. `systemd-oomd`, earlyoom and the kernel can act independently of it. If earlyoom runs next to it with an earlier threshold, earlyoom always acts first and picks by its own rules. The reserve is a target. A freeze cannot be ruled out.
+**Important:** sexy-oom is meant to be the only guard. `systemd-oomd`, earlyoom and the kernel can act independently of it. If earlyoom runs next to it with an earlier threshold, earlyoom always acts first and picks by its own rules. The reserve is a target. A freeze cannot be ruled out, and against a hang above the line sexy-oom only acts after eight seconds.
 
 ## 1. Try it
 
@@ -340,7 +362,7 @@ The source is split into folders by task. Every file has one topic and stays bel
 | `src/metrics/` | readings from `/proc` and `/sys`: RAM, PSI, swap and zram |
 | `src/policy/` | pure calculation without system calls: reserve, measuring interval, plan, regulator |
 | `src/control/` | the two services and everything on the running system: soft limit, change journal, calls to systemd, runtime data of the system service, notices |
-| `src/termination/` | choosing and ending: limits, protection list, scope, census, shared memory, pace of the fall, stall, verdict, extent of an action, signals, the watch, preview |
+| `src/termination/` | choosing and ending: limits, protection list, scope, census, shared memory, pace of the fall, stall and hang, groups at a limit of their own, verdict, extent of an action, signals, the watch, preview |
 | `src/setup/` | installation: service files, checks, user and system installation |
 | `src/zram/` | zram swap for a machine without one: choosing and sizing the device, the swap header, switching it on, kernel values |
 | `openrc/sexy-oom` | init script for OpenRC |
@@ -348,7 +370,7 @@ The source is split into folders by task. Every file has one topic and stays bel
 
 The unit tests are next to the code, in `tests.rs` or a folder `tests/`. Direct kernel calls exist only in `src/termination/syscall.rs`, for signals through the process directory, `mlockall` and `process_mrelease`, in `src/zram/swapon.rs` for `swapon` and in `src/control/detach.rs` for `setsid`. Everywhere else unsafe code is forbidden. The defaults of 15% reserve and 90% kill line are in `src/policy/buffer.rs` and `src/termination/limits.rs`.
 
-The 131 tests use simulated readings, temporary files and test processes started for them. Among other things they check the exact threshold, the choice by group and growth, the number of processes per action, memory that several processes of a group share, with and without the count of the kernel, a group of several real processes that ends in one action, a hog the kernel is holding back whose processes still all go at once, which regular census that comparison goes back to, the actions before the line when racing and when stalling and the cases in which they must not happen, the measuring interval, the soft limit of a group that is full of page cache, sparing others when the cause is somebody else's, the scope of the system service including root and other users, the real signals including the immediate `SIGKILL` at critical RAM, the handover between user and system service, several swap devices, the service files and the OpenRC init script. For zram they rebuild `/proc`, `/sys` and `/dev` in a temporary folder and check the size, the compression method, the swap header byte by byte, the kernel values, a device that is in use for something else, a failed start that leaves nothing behind, and that a zram swap of someone else stays exactly as it was. Run them as a normal user. On machines with systemctl, creating and removing the autostart links is checked too, in an isolated directory.
+The 143 tests use simulated readings, temporary files and test processes started for them. Among other things they check the exact threshold, the choice by group and growth, the number of processes per action, memory that several processes of a group share, with and without the count of the kernel, a group of several real processes that ends in one action, a hog the kernel is holding back whose processes still all go at once, which regular census that comparison goes back to, the actions before the line when racing and when stalling and the cases in which they must not happen, the action against a hang above the line and what must not be taken for one, the measuring interval, the soft limit of a group that is full of page cache, sparing others when the cause is somebody else's, the scope of the system service including root and other users, the real signals including the immediate `SIGKILL` at critical RAM, the handover between user and system service, several swap devices, the service files and the OpenRC init script. For zram they rebuild `/proc`, `/sys` and `/dev` in a temporary folder and check the size, the compression method, the swap header byte by byte, the kernel values, a device that is in use for something else, a failed start that leaves nothing behind, and that a zram swap of someone else stays exactly as it was. Run them as a normal user. On machines with systemctl, creating and removing the autostart links is checked too, in an isolated directory.
 
 ### Load test of both services
 
@@ -509,8 +531,19 @@ With the final build of 1.0.0 I ran everything once more in that small machine: 
 
 A pass before that one had two things in it that were not the program. In `zram` on Arch the check for the name of the swap failed once: it asked `lsblk` right after the swap was made, and `lsblk` has the name from udev. The check waits for udev now and passed three more times on Arch. And one run was cut short from outside: the sexy-oom of my desktop ended the virtual machine while the container build from above filled RAM next to it.
 
+Three scenarios are about a machine that hangs, or only looks like it, far above the line. In all of them a soft limit makes the kernel keep programs in less RAM than they need, so that it moves their pages to zram and back. I ran them on Fedora only, again with 1.5 GiB and 4 cores, on kernel 7.3.10.
+
+| Scenario | Result |
+| --- | --- |
+| `hang`: a program of root holds 10% of RAM and barely touches it, three processes in a terminal tab hold 16% each and touch it all the time, and `app.slice` has a soft limit of 33% | Everything stood still for more than half of the time. After eight seconds `Hanging for 8 s at 80% RAM, 299.3 MiB available`, and `SIGTERM` to one of the three processes. After that everything stood still for 3 to 6% of the time. The program of root and the two other processes kept running. The build of 1.0.1 did nothing in the same setup, and the machine was still hanging 30 seconds later. |
+| `held`: two processes in a tab need 20% of RAM and their tab has a soft limit of 10%. Next to it a program of 25% has just been started and does nothing | The kernel reports that everything stood still for 65% of the last ten seconds, with 446 of 1443 MiB available. Nothing is ended. As a control I ran a build without the look at limits: after eight seconds it ended the large program, which had nothing to do with the waiting. |
+| `switching`: three programs of 20% each are used one after the other, four seconds each, and `app.slice` has a soft limit of 45% | 2.3 GiB came back from zram in 45 seconds, and nothing is ended. |
+
+The runs with a slow fill also turned up a fault in the soft limit. While tasks stall below the reserve, the limit gets half a percent of RAM back. With less than 6.25 GiB that was no whole number of pages, the kernel rounded it, and the user service took its own limit for somebody else's from then on. The limit then stayed where it was although RAM was free again. With the fix the same run keeps moving the limit.
+
 What these tests do not show:
 
+- A hang without a soft limit on the apps. In the machine I could not keep one above the line that way: available RAM ran down to the line, and the cases for the line and for a fast fall acted. How often a real desktop hangs above the line I do not know.
 - The freeze itself. In the machine the app group only held clean page cache, and the kernel gets rid of that almost at once. So tasks hardly waited even while the group was throttled thousands of times. On my desktop the same limit meant 1.8 seconds of standstill, because there the group also held the memory of real apps that had to be swapped out. The machine shows the cause and that it is gone, but not the lag.
 - A real desktop. There is no GNOME and no graphics card in the machine, the apps are stand-ins, and it has 8 GiB of RAM at most instead of 30.
 - A real database or browser. The stand-in for `shared` has one anonymous block inside one cgroup. Memory that processes of two groups share is covered by the unit tests only. The same goes for a group whose cgroup is also charged for files in a tmpfs that no process maps: there the count of the kernel says nothing about the processes, and every one of them counts in full as before.

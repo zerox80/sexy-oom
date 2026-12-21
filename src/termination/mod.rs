@@ -2,12 +2,14 @@
 //! apps, as a system service among all processes of the machine. Usually that is one
 //! process. If a group is filling RAM very fast, it is all of its processes that are
 //! growing right now, and that already just before the line or as soon as the
-//! machine stalls on the way there.
+//! machine stalls on the way there. If the machine hangs for seconds, the line does
+//! not have to be reached at all.
 //! When in doubt, signal nothing. Never fall back to a bare PID.
 
 mod budget;
 mod census;
 mod choice;
+mod confined;
 mod limits;
 mod preview;
 mod process;

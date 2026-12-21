@@ -135,6 +135,7 @@ impl Watch {
                 || fall.saturating_mul(GRACE.as_secs()) >= available,
             high: true,
             stalled: false,
+            hanging: None,
         };
         let mut before = None;
         if level.fast && verdict != Verdict::Nothing {

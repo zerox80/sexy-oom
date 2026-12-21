@@ -2,8 +2,10 @@
 
 mod candidates;
 mod choice;
+mod confined;
 mod decide;
 mod early;
+mod hang;
 mod limits;
 mod nuke;
 mod rig;

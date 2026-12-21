@@ -106,12 +106,19 @@ impl Rig {
     }
     /// The kernel's count of microseconds in which tasks had to wait for memory.
     pub(super) fn stall(&self, us: u64) {
+        self.pressure(us, 0);
+    }
+    /// The same, and nothing else went on in the meantime.
+    pub(super) fn hang(&self, us: u64) {
+        self.pressure(us, us);
+    }
+    fn pressure(&self, some: u64, full: u64) {
         let dir = self.t.0.join("pressure");
         fs::create_dir_all(&dir).unwrap();
         let line = "avg10=0.00 avg60=0.00 avg300=0.00 total";
         fs::write(
             dir.join("memory"),
-            format!("some {line}={us}\nfull {line}=0\n"),
+            format!("some {line}={some}\nfull {line}={full}\n"),
         )
         .unwrap();
     }

@@ -46,10 +46,9 @@ impl Watch {
 
     /// Tasks were waiting for memory for most of the last moments. Without PSI
     /// that cannot be told, and it counts as no.
-    fn choking(&mut self, k: &Kernel, now: Duration) -> bool {
-        read(&k.proc.join("pressure/memory"))
-            .ok()
-            .and_then(|raw| stalled_us(&raw))
+    fn choking(&mut self, pressure: Option<&str>, now: Duration) -> bool {
+        pressure
+            .and_then(stalled_us)
             .is_some_and(|stalled| self.stall.choking(now, stalled))
     }
 
@@ -63,8 +62,8 @@ impl Watch {
         k: &Kernel,
         scope: &Scope,
         clock: Instant,
-        total: u64,
-        available: u64,
+        (total, available): (u64, u64),
+        pressure: Option<&str>,
     ) -> Result<bool> {
         let now = clock.elapsed();
         let room = available.saturating_sub(line(total, self.kill_at));
@@ -72,7 +71,7 @@ impl Watch {
         if rush < margin(total) || room > rush.saturating_mul(WATCH) {
             return Ok(false);
         }
-        let choking = self.choking(k, now);
+        let choking = self.choking(pressure, now);
         let near = self.cause(total, room, choking).is_some() && self.budget.may_lead(now);
         let wait = if near {
             *EARLY_SPAN.start()
@@ -153,6 +152,7 @@ impl Watch {
             fast: true,
             high: high(total, available, self.kill_at),
             stalled,
+            hanging: None,
         };
         let target = Target {
             group,
