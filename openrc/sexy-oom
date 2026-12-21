@@ -5,6 +5,9 @@ supervisor="supervise-daemon"
 command="/usr/local/bin/sexy-oom"
 # sexy_oom_scope=system: from the kill line on, end any process of the machine, root's too.
 command_args="_serve sexy-oom.apps ${sexy_oom_reserve:-15} ${sexy_oom_kill_at:-90} ${sexy_oom_scope:-group}"
+# OpenRC keeps no log of its own. What the service reports goes to this file.
+output_log="/var/log/sexy-oom.log"
+error_log="/var/log/sexy-oom.log"
 respawn_delay=8
 respawn_max=3
 respawn_period=90

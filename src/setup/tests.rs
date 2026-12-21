@@ -60,6 +60,9 @@ fn openrc_service_defaults() {
     assert!(text.contains("supervisor=\"supervise-daemon\""));
     assert!(text.contains("sexy_oom_enable_memory:-no"));
     assert!(text.contains("_reset sexy-oom.apps"));
+    // OpenRC keeps no log of its own, so the service names a file for it.
+    assert!(text.contains("output_log=\"/var/log/sexy-oom.log\""));
+    assert!(text.contains("error_log=\"/var/log/sexy-oom.log\""));
 }
 
 #[test]
