@@ -5,12 +5,19 @@ use crate::control::Mode;
 use crate::termination::scope::Scope;
 
 #[test]
-fn only_application_scopes() {
+fn apps_and_services_of_the_user_but_not_the_session() {
     let scope = app();
     for path in [
         "/test/app.slice/app-browser.scope",
         "/test/app.slice/app-a.slice/app-a.service",
         "/test/app.slice/run-123.scope",
+        // A service of the user, and one that systemd started over D-Bus.
+        "/test/app.slice/podman.service",
+        "/test/app.slice/dbus-:1.2-org.gnome.Calendar@0.service",
+        // The build step of a container. Rootless podman puts it next to its own
+        // service, in a group that is no unit of systemd.
+        "/test/app.slice/buildah-buildah352704749",
+        "/test/app.slice/app-org.gnome.Terminal.slice/buildah-buildah17",
         // A terminal tab from a shell extension sits in session.slice.
         "/test/session.slice/vte-spawn-1.scope",
         "/test/background.slice/localsearch-3.service",
@@ -19,10 +26,12 @@ fn only_application_scopes() {
     }
     for path in [
         "/test/app.slice/session-3.scope",
-        "/test/app.slice/pipewire.service",
-        "/test/app.slice/app-gnome.slice/gnome-session-manager@gnome.service",
         "/test/session.slice/org.gnome.Shell@wayland.service",
+        "/test/session.slice/pipewire.service",
+        "/test/session.slice/buildah-buildah17",
         "/test/init.scope",
+        // Before systemd had app.slice the services of the session sat here.
+        "/test/pipewire.service",
         "/test",
         "/system.slice/a.scope",
         "/other/app.slice/app-browser.scope",
@@ -69,6 +78,8 @@ fn system_scope_reaches_everything_but_the_session() {
         // Login on the text console or via SSH, with everything that runs there.
         "/user.slice/user-1000.slice/session-3.scope".to_owned(),
         format!("{user}/app.slice/app-browser.scope"),
+        format!("{user}/app.slice/podman.service"),
+        format!("{user}/app.slice/buildah-buildah352704749"),
         format!("{user}/session.slice/vte-spawn-1.scope"),
         format!("{user}/background.slice/localsearch-3.service"),
     ] {
@@ -77,7 +88,7 @@ fn system_scope_reaches_everything_but_the_session() {
     for path in [
         format!("{user}/session.slice/org.gnome.Shell@wayland.service"),
         format!("{user}/session.slice/pipewire.service"),
-        format!("{user}/app.slice/dconf.service"),
+        format!("{user}/dbus.service"),
         format!("{user}/init.scope"),
         "/system.slice/a.service (deleted)".to_owned(),
         "/system.slice/../a.service".to_owned(),

@@ -214,3 +214,35 @@ fn strongest_growth_wins() {
         Some(Verdict::Culprit(WEB.into()))
     );
 }
+
+#[test]
+fn the_build_step_of_a_container_can_be_ended() {
+    // Rootless podman runs a build step in a group of its own inside app.slice. That
+    // group is no unit of systemd, and it has to count as an app like a terminal tab.
+    let t = Temp::new();
+    let user = "/user.slice/user-1000.slice/user@1000.service";
+    let step = format!("{user}/app.slice/buildah-buildah352704749");
+    let service = format!("{user}/app.slice/podman.service");
+    let browser = format!("{user}/app.slice/app-browser.scope");
+    t.item(28001, "sh", 2_000, &step, 1000, 200);
+    t.item(28002, "compile", 3_300_000, &step, 1000, 200);
+    t.item(28003, "podman", 60_000, &service, 1000, 200);
+    t.item(28004, "browser", 4_000_000, &browser, 1000, 200);
+    let mut session = app();
+    session.relative = format!("{user}/app.slice").into();
+    for scope in [Scope::system(false), session] {
+        let groups = census(&t.kernel(), &scope, 16 * GIB).unwrap();
+        assert_eq!(groups[&step].own, 3_300_000 * KB);
+        assert_eq!(groups[&step].other, 2_000 * KB); // only the shell
+        assert_eq!(groups[&service].own, 60_000 * KB);
+        let mut base = totals(&groups);
+        base.insert(step.clone(), 300_000 * KB);
+        for urgent in [false, true] {
+            assert_eq!(
+                decide(&groups, Some(&base), 16 * GIB, urgent),
+                Verdict::Culprit(step.clone())
+            );
+        }
+        assert_eq!(groups[&step].best.as_ref().unwrap().details.name, "compile");
+    }
+}

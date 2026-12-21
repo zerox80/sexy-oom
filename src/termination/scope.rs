@@ -17,19 +17,24 @@ pub struct Scope {
     pub(super) guess: bool,
 }
 
-/// What counts as an app in a user session: started programs and terminal tabs
-/// (scopes), app-*.service and background services. Never the session itself.
+/// What counts as an app in a user session: everything in app.slice and background.slice,
+/// that is started programs, terminal tabs, services of the user and groups a program
+/// made there by itself, like the build steps of a container. Elsewhere only scopes and
+/// app-*.service count, for example a terminal tab in session.slice. Never the session
+/// itself: its login scope, its service manager and the desktop in session.slice.
 // These are names of systemd units. The exact spelling matters there.
 #[allow(clippy::case_sensitive_file_extension_comparisons)]
-fn session_app<'a>(mut parts: impl Iterator<Item = &'a str>) -> bool {
-    let Some(first) = parts.next() else {
-        return false;
-    };
-    first == "background.slice"
-        || std::iter::once(first).chain(parts).any(|unit| {
-            unit.ends_with(".scope") && !unit.starts_with("session-") && unit != "init.scope"
-                || unit.starts_with("app-") && unit.ends_with(".service")
-        })
+fn session_app<'a>(parts: impl Iterator<Item = &'a str>) -> bool {
+    let mut app = false;
+    for (depth, unit) in parts.enumerate() {
+        if unit == "init.scope" || unit.starts_with("session-") && unit.ends_with(".scope") {
+            return false;
+        }
+        app |= depth == 0 && matches!(unit, "app.slice" | "background.slice")
+            || unit.ends_with(".scope")
+            || unit.starts_with("app-") && unit.ends_with(".service");
+    }
+    app
 }
 
 impl Scope {
