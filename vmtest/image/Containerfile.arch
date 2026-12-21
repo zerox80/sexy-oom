@@ -1,0 +1,6 @@
+# Root file system for the systemd test machine, second distribution.
+FROM docker.io/archlinux/archlinux:latest
+RUN pacman -Syu --noconfirm systemd util-linux kmod procps-ng python sudo tar gzip e2fsprogs \
+    && pacman -Scc --noconfirm
+COPY common.sh /tmp/common.sh
+RUN sh /tmp/common.sh systemd && rm /tmp/common.sh

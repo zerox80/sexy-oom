@@ -1,0 +1,7 @@
+# Root file system for the systemd test machine.
+FROM registry.fedoraproject.org/fedora:latest
+RUN dnf -y install systemd systemd-pam util-linux kmod procps-ng python3 sudo tar gzip \
+        e2fsprogs dbus-broker shadow-utils findutils iproute \
+    && dnf clean all
+COPY common.sh /tmp/common.sh
+RUN sh /tmp/common.sh systemd && rm /tmp/common.sh

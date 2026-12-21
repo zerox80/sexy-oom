@@ -1,0 +1,5 @@
+# Root file system for the OpenRC test machine.
+FROM docker.io/library/alpine:latest
+RUN apk add --no-cache openrc busybox-openrc util-linux kmod procps python3 sudo doas tar bash shadow e2fsprogs
+COPY common.sh /tmp/common.sh
+RUN sh /tmp/common.sh openrc && rm /tmp/common.sh
