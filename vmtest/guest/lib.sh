@@ -1,7 +1,11 @@
 # Shared helpers for the scenarios. Source it at the top of a scenario.
 BIN=/vmtest/sexy-oom
 INSTALLED=/usr/local/bin/sexy-oom
-fails=0
+# A scenario may restart the machine and go on after it. BOOT counts its boots, and
+# what failed before a restart still counts afterwards.
+STATE=/var/lib/vmtest
+BOOT=$(cat "$STATE/boot" 2> /dev/null || echo 1)
+fails=$(cat "$STATE/fails" 2> /dev/null || echo 0)
 SYSTEMD=
 [ -d /run/systemd/system ] && SYSTEMD=1
 
@@ -46,6 +50,20 @@ wait_for() {
     return 1
 }
 
+# restart [clean]: boot the machine again. The scenario then starts anew with BOOT one
+# higher. The machine is reset at once, with "clean" systemd shuts it down the regular way.
+restart() {
+    echo $((BOOT + 1)) > "$STATE/boot"
+    echo "$fails" > "$STATE/fails"
+    : > "$STATE/restarting"
+    sync
+    say "### REBOOT"
+    # The line above has to reach the serial port before the machine is gone.
+    sleep 1
+    if [ "${1:-}" = clean ] && [ -n "$SYSTEMD" ]; then systemctl reboot; else reboot -f; fi
+    sleep 600
+}
+
 avail_mib() { awk '/MemAvailable/ { print int($2 / 1024) }' /proc/meminfo; }
 total_mib() { awk '/MemTotal/ { print int($2 / 1024) }' /proc/meminfo; }
 
@@ -56,6 +74,30 @@ zram_on() {
     mkswap -q /dev/zram0 && swapon -p 100 /dev/zram0 || return 1
     sysctl -q vm.swappiness=180 vm.watermark_boost_factor=0 vm.watermark_scale_factor=125 vm.page-cluster=0
     if [ -n "${LRU_GEN:-}" ]; then echo "$LRU_GEN" > /sys/kernel/mm/lru_gen/enabled; fi
+}
+
+# What sexy-oom has to find or to set up when it is asked for zram.
+swap_count() { awk 'NR > 1' /proc/swaps | wc -l; }
+zram_swaps() { awk 'NR > 1 && $1 ~ /^\/dev\/zram[0-9]+$/' /proc/swaps | wc -l; }
+# zram_is DEVICE PRIORITY: that device is swap with that priority.
+zram_is() { awk -v dev="$1" -v prio="$2" '$1 == dev && $5 == prio { ok = 1 } END { exit !ok }' /proc/swaps; }
+# zram_as_large_as_ram DEVICE: its size is the RAM, apart from the page with the header.
+zram_as_large_as_ram() {
+    awk -v dev="$1" -v ram="$(awk '/MemTotal/ { print $2 }' /proc/meminfo)" \
+        '$1 == dev { d = ram - $3; ok = d >= 0 && d <= 64 } END { exit !ok }' /proc/swaps
+}
+# named DEVICE: the swap there carries the name that sexy-oom gives to its own.
+named() { [ "$(dd if="$1" bs=1 skip=1052 count=8 2> /dev/null)" = sexy-oom ]; }
+vm() { cat "/proc/sys/vm/$1"; }
+# tuned: the kernel values sexy-oom sets together with its zram swap.
+tuned() {
+    [ "$(vm swappiness)" = 180 ] && [ "$(vm page-cluster)" = 0 ] \
+        && [ "$(vm watermark_boost_factor)" = 0 ] && [ "$(vm watermark_scale_factor)" = 125 ]
+}
+# zram_off DEVICE: take a zram swap away again, as far as the kernel lets go of it.
+zram_off() {
+    swapoff "$1" || return 1
+    echo 1 > "/sys/block/${1#/dev/}/reset"
 }
 
 # What the app group of tester holds, by kind, and its soft limit.
