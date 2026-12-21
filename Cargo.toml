@@ -1,6 +1,6 @@
 [package]
 name = "sexy-oom"
-version = "4.1.1"
+version = "1.0.0"
 edition = "2021"
 rust-version = "1.80"
 description = "Adaptive RAM reserve for Linux with zram, systemd and OpenRC"

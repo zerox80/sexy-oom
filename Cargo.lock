@@ -4,4 +4,4 @@ version = 3
 
 [[package]]
 name = "sexy-oom"
-version = "4.1.1"
+version = "1.0.0"

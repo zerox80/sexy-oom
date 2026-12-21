@@ -1,6 +1,6 @@
 # sexy-oom for Linux
 
-sexy-oom is a RAM guard for Linux desktops and servers with zram. It is a single Rust program without external crates and replaces tools like earlyoom. Up to version 3.2.0 it was called Ramwache.
+sexy-oom is a RAM guard for Linux desktops and servers with zram. It is a single Rust program without external crates and replaces tools like earlyoom.
 
 **From 90% RAM in use, sexy-oom automatically ends processes from the group that caused the shortage: as many as needed. If a group is filling RAM very fast, all of its processes that are growing are ended in one action, and that already up to one second before the line or as soon as the machine starts to stall. With the installation for the whole machine this applies to all users and to root. Unsaved data can be lost.** The installation starts the service right away, even if 90% are already reached. Save your work first. With 16 GiB of usable RAM the threshold means 1.6 GiB or less of available RAM. The line can be moved at installation with `--kill-at`.
 
@@ -52,7 +52,7 @@ In the log the three kinds of action start with `At 90% RAM`, `Just before 90% R
 
 ### Who can be hit
 
-The system service counts every group of the machine. Within the session of a user only that user's apps count: all scopes except the login session itself, `app-*.service` and everything in `background.slice`. The desktop and the services of the session are left out.
+The system service counts every group of the machine. Within the session of a user everything in `app.slice` and `background.slice` counts: started programs, terminal tabs, services of that user and groups that a program makes there itself, like the build steps of rootless podman. Outside of these two only scopes and `app-*.service` count, for example a terminal tab that a shell extension puts into `session.slice`. The session itself is left out: the desktop in `session.slice`, the login scope and the service manager of the user.
 
 The user service alone only sees the processes of its own user, by the same rule. With `--only-run` it is just the group `sexyoom.slice`. Under OpenRC the group created for it applies, for user IDs from 1000 except 65534, and with `--system` the whole machine.
 
@@ -102,18 +102,6 @@ None of the three sends a signal. Before the installation the message "not set u
 The service needs cgroup v2 with the memory controller under `/sys/fs/cgroup` and the Linux call `pidfd_send_signal` (Linux 5.1 or newer). The installation checks both.
 
 An existing installation is not overwritten. To update, remove it with the installed program and install the new one, for the whole machine with `sudo /usr/local/bin/sexy-oom uninstall-system` and then `sudo ./sexy-oom install-system`.
-
-### Coming from Ramwache
-
-Up to 3.2.0 the program, its services and its paths were called `ramwache`. Two guards must not run next to each other, so sexy-oom refuses to install as long as it finds one of those and names the command that removes it:
-
-| Old installation | Remove it with |
-| --- | --- |
-| systemd, whole machine | `sudo /usr/local/bin/ramwache uninstall-system` |
-| systemd, just your own user | `~/.local/bin/ramwache uninstall` |
-| OpenRC | `sudo /usr/local/bin/ramwache uninstall-openrc` |
-
-After that install sexy-oom as described below. Settings in `/etc/conf.d/ramwache` are not carried over: the file is now `/etc/conf.d/sexy-oom` and the variables start with `sexy_oom_`. The group for `--only-run` is called `sexyoom.slice`, without the hyphen, because systemd reads a hyphen in a slice name as a level of nesting.
 
 ## 2. Choose the right service
 
@@ -197,7 +185,7 @@ This requires systemd 247 or newer, an active user manager and a memory controll
 systemctl --user status app.slice
 ```
 
-The service starts right away and at login. The last command shows which apps your desktop actually puts into that group. The soft limit applies to these apps together. Terminals and editors can be among them. The session and the guard run in `session.slice` and stay outside. **In this form sexy-oom only ends your own apps.** A build through `sudo`, a container of root or another user are not touched, that is what the system service is for.
+The service starts right away and at login. The last command shows which apps your desktop actually puts into that group. The soft limit applies to these apps together. Terminals and editors can be among them, and so are your own services and the build steps of rootless podman. The session and the guard run in `session.slice` and stay outside. **In this form sexy-oom only ends your own apps.** A build through `sudo`, a container of root or another user are not touched, that is what the system service is for.
 
 If you only want to control certain programs, choose `./sexy-oom install --only-run` instead. That also makes sense if the app group already has a limit of its own. The following test shows the change of group.
 
@@ -317,7 +305,7 @@ sexy-oom writes no file for this: no swap unit, nothing in `/etc/fstab` or `/etc
 `sexy-oom status` shows the available RAM, the target, the kill line, the group, its soft limit, PSI and the swap usage. Without a zram swap it names the option above. For zram it tells the logical size from the RAM actually used.
 
 - sexy-oom reads `MemAvailable` and `MemTotal` every 50 to 1000 milliseconds, depending on the distance to the kill line, and every 20 while RAM is falling clearly. The interval assumes a good 1 GiB of growth per second and core, at least 6 GiB per second, and twice the pace it has just measured. While RAM is falling, it aims at the point one second before the line, and within three seconds of the line it measures at least ten times per second. As long as the system service does the ending, the user service stays at ten measurements per second at most. The zram capacity is not added to the physical RAM.
-- Above the target the group may grow by the room that is left above the reserve: the soft limit is the current use of the group plus that room. Page cache of the group is part of its use and of available RAM at the same time, so on a machine with a lot of cache the sum reaches all of RAM. The limit is then set to all of RAM and does nothing until the reserve comes close. Up to 3.2.0 it was capped at RAM minus the reserve, and a group full of page cache was throttled far above the reserve. The first soft limit is at least at the current usage. When memory is short it is not raised along with a growing program all the time. It does not follow a group downwards either that the kernel is squeezing right now, but stays where it was when the reserve was undercut. It tightens every three seconds at the earliest, it may open after one.
+- Above the target the group may grow by the room that is left above the reserve: the soft limit is the current use of the group plus that room. Page cache of the group is part of its use and of available RAM at the same time, so on a machine with a lot of cache the sum reaches all of RAM. The limit is then set to all of RAM and does nothing until the reserve comes close. There is no cap at RAM minus the reserve: with one, a group full of page cache is throttled far above the reserve. The first soft limit is at least at the current usage. When memory is short it is not raised along with a growing program all the time. It does not follow a group downwards either that the kernel is squeezing right now, but stays where it was when the reserve was undercut. It tightens every three seconds at the earliest, it may open after one.
 - With the default reserve of 15% the soft limit takes effect from 85% in use, so before processes are ended from 90%. The kernel then slows the group down and swaps its pages out to zram. In the load test that throttled a hog from a good 3 to around 0.5 GiB per second.
 - If the reserve is undercut, sexy-oom can additionally reclaim memory after two seconds when the zram is suitable. At the kill line the choice of processes comes first. A single step is limited to the shortfall to the reserve, 0.5% of RAM and 64 MiB. At least two seconds pass between requests. After three attempts with little effect the extra function pauses for 30 seconds.
 - This extra function needs a writable `memory.reclaim` and usable PSI values of the system and the group. From 10% `some` or 2% `full` in the ten second average the request is skipped. The soft limit stays active.
@@ -360,13 +348,13 @@ The source is split into folders by task. Every file has one topic and stays bel
 
 The unit tests are next to the code, in `tests.rs` or a folder `tests/`. Direct kernel calls exist only in `src/termination/syscall.rs`, for signals through the process directory, `mlockall` and `process_mrelease`, and in `src/zram/swapon.rs` for `swapon`. Everywhere else unsafe code is forbidden. The defaults of 15% reserve and 90% kill line are in `src/policy/buffer.rs` and `src/termination/limits.rs`.
 
-The 125 tests use simulated readings, temporary files and test processes started for them. Among other things they check the exact threshold, the choice by group and growth, the number of processes per action, memory that several processes of a group share, with and without the count of the kernel, a group of several real processes that ends in one action, a hog the kernel is holding back whose processes still all go at once, which regular census that comparison goes back to, the actions before the line when racing and when stalling and the cases in which they must not happen, the measuring interval, the soft limit of a group that is full of page cache, sparing others when the cause is somebody else's, the scope of the system service including root and other users, the real signals including the immediate `SIGKILL` at critical RAM, the handover between user and system service, several swap devices, the service files, the OpenRC init script and the refusal to install next to Ramwache. For zram they rebuild `/proc`, `/sys` and `/dev` in a temporary folder and check the size, the compression method, the swap header byte by byte, the kernel values, a device that is in use for something else, a failed start that leaves nothing behind, and that a zram swap of someone else stays exactly as it was. Run them as a normal user. On machines with systemctl, creating and removing the autostart links is checked too, in an isolated directory.
+The 125 tests use simulated readings, temporary files and test processes started for them. Among other things they check the exact threshold, the choice by group and growth, the number of processes per action, memory that several processes of a group share, with and without the count of the kernel, a group of several real processes that ends in one action, a hog the kernel is holding back whose processes still all go at once, which regular census that comparison goes back to, the actions before the line when racing and when stalling and the cases in which they must not happen, the measuring interval, the soft limit of a group that is full of page cache, sparing others when the cause is somebody else's, the scope of the system service including root and other users, the real signals including the immediate `SIGKILL` at critical RAM, the handover between user and system service, several swap devices, the service files and the OpenRC init script. For zram they rebuild `/proc`, `/sys` and `/dev` in a temporary folder and check the size, the compression method, the swap header byte by byte, the kernel values, a device that is in use for something else, a failed start that leaves nothing behind, and that a zram swap of someone else stays exactly as it was. Run them as a normal user. On machines with systemctl, creating and removing the autostart links is checked too, in an isolated directory.
 
-### Load test of 3.0.0
+### Load test of both services
 
-The following sections are in the order in which the tests happened. The widest ones come last: the tests in a virtual machine, with real root on three distributions.
+The following sections are in the order in which the tests happened, each with the build of that moment. What a test found was changed before the next one. The widest ones come last: the tests in a virtual machine, with real root on three distributions. Which of them I ran with 1.0.0 itself is said there.
 
-I tested 3.0.0 under real load on Gentoo with systemd 261, GNOME on Wayland, 30 GiB of RAM and 30 GiB of zram. The kill line was at 70% and the reserve at 35%, so that the running desktop keeps enough air. The user service was limited to a group of its own with `--only-run`. The hogs were Python processes.
+I tested both services under real load on Gentoo with systemd 261, GNOME on Wayland, 30 GiB of RAM and 30 GiB of zram. The kill line was at 70% and the reserve at 35%, so that the running desktop keeps enough air. The user service was limited to a group of its own with `--only-run`. The hogs were Python processes.
 
 | Case | Result |
 | --- | --- |
@@ -380,11 +368,11 @@ In the second case earlyoom was still running next to it, with its threshold at 
 
 What these tests did not show: for this table I checked the system service and the installation without real root rights, in a sealed-off environment in which the service takes itself for root, and with a stand-in for the `systemctl` of the system level. There the service may only end processes from its own environment. That left open whether it ends processes of real root and of other users, whether the user service starts for other users who are logged in, how the shared group `app.slice` behaves, OpenRC under load with and without `--system`, and Fedora and Arch. The tests in a virtual machine at the end cover these points.
 
-### Load test of 3.1.0 with many processes
+### Load test with many processes
 
-What triggered 3.1.0 was a test that 3.0.0 did not pass. A Python script starts one process per core, 14 on my machine, and each fills RAM with random data as fast as it can, together a good 3 GiB per second. 3.0.0 ended one process per action and after eight actions did nothing for a minute, without saying so. The remaining six processes filled the RAM, the machine hung, and in the end the kernel ended two desktop apps. On the side the soft limit throttled apps that had nothing to do with the shortage.
+The next test was one that this build did not pass. A Python script starts one process per core, 14 on my machine, and each fills RAM with random data as fast as it can, together a good 3 GiB per second. The build ended one process per action and after eight actions did nothing for a minute, without saying so. The remaining six processes filled the RAM, the machine hung, and in the end the kernel ended two desktop apps. On the side the soft limit throttled apps that had nothing to do with the shortage.
 
-For 3.1.0 I rebuilt the test: the same machine, a service of its own without root as above, 14 processes in a group of their own outside `app.slice`. The kill line was at 70 or 80%, which is 9.25 or 6.17 GiB available. The hogs had a safety stop of their own at 17.5% available, and a second program ran along that would have killed the group hard at 16%.
+Since then an action takes as many processes as the shortage calls for, and the brake of eight actions per minute only applies when no culprit can be made out. With that in I rebuilt the test: the same machine, a service of its own without root as above, 14 processes in a group of their own outside `app.slice`. The kill line was at 70 or 80%, which is 9.25 or 6.17 GiB available. The hogs had a safety stop of their own at 17.5% available, and a second program ran along that would have killed the group hard at 16%.
 
 | Case | Result |
 | --- | --- |
@@ -398,11 +386,11 @@ After that the original script ran once more against the real installation, with
 
 What these runs did not show: in the sealed-off environment the service can only end the test processes, other apps cannot be chosen by it at all. That others are spared was therefore only checked by the tests with rebuilt process data. With the default line of 90% and real root there was only the one run with the original script. I did not run the cases with 17 and with 1 GiB per second there. The changed soft limit was only checked with simulated readings too.
 
-### Load test of 3.2.0, the actions before the line
+### Load test of the actions before the line
 
-That one run of 3.1.0 against the real installation ended well, but the desktop lagged for about a second. The kernel confirms it: during that run tasks waited for memory for 1.28 seconds in total, according to `/proc/pressure/memory`. That is what 3.2.0 is about.
+That one run against the real installation ended well, but the desktop lagged for about a second. The kernel confirms it: during that run tasks waited for memory for 1.28 seconds in total, according to `/proc/pressure/memory`. That is what the actions before the line are for.
 
-I repeated the test with 3.2.0 on the same machine, again with a service of its own without root and 14 processes in their own group, this time with the default line of 90%, which is 3.08 GiB available. The safety stops were at 17.5 and 16% available, above the reserve of the real installation, which kept running next to it with 3.1.0.
+I repeated the test with them on the same machine, again with a service of its own without root and 14 processes in their own group, this time with the default line of 90%, which is 3.08 GiB available. The safety stops were at 17.5 and 16% available, above the reserve of the real installation, which kept running next to it with the build from before.
 
 | Case | Result |
 | --- | --- |
@@ -416,9 +404,9 @@ In between there was a run that went wrong, and it is the reason for the second 
 
 What these runs did not show: the stalling case had only been checked with simulated readings, not under real load. I tried to provoke that stall again with the last two rows of the table, but in those runs the kernel kept up. And as before, in the sealed-off environment the service can only end the test processes. The run against the real installation follows now.
 
-### The original script against the installed 3.2.0
+### The original script against the installed service
 
-Then the original script ran against the installed 3.2.0, with root, the default line of 90% and the default reserve, started from a terminal tab: 14 processes that each take 512 MiB of random data at a time, as fast as they can. Next to it a small recorder wrote down available RAM and the stall counters of the kernel several times per second. Before the start 17.54 GiB were available.
+Then the original script ran against the installed service with the actions before the line, with root, the default line of 90% and the default reserve, started from a terminal tab: 14 processes that each take 512 MiB of random data at a time, as fast as they can. Next to it a small recorder wrote down available RAM and the stall counters of the kernel several times per second. Before the start 17.54 GiB were available.
 
 | Moment | What happened |
 | --- | --- |
@@ -427,7 +415,7 @@ Then the original script ran against the installed 3.2.0, with root, the default
 | 5.9 seconds after the standstill began | `Stalling before 90% RAM, 8.61 GiB available, was falling by 2.49 GiB/s`: `SIGTERM` to 11 of the 14 processes, counted with 12.91 GiB. After that 19.48 GiB are available. |
 | 3.3 seconds later | The three processes that were left have filled RAM at about 5 GiB per second, this time without a stall. `Just before 90% RAM, 7.49 GiB available, falling by 4.50 GiB/s`: `SIGTERM` to these 3, counted with 16.62 GiB. After that 23.95 GiB are available. |
 
-The kernel ended nothing, and the lowest point was 7.49 GiB, far above the line at 3.08 GiB. But tasks waited for memory for 4.68 seconds in total, and for 3.98 of them everything waited at once. That is a desktop that hangs for seconds, and it is worse than the 1.28 seconds of 3.1.0. Two things went wrong, and both are fixed in 4.0.0.
+The kernel ended nothing, and the lowest point was 7.49 GiB, far above the line at 3.08 GiB. But tasks waited for memory for 4.68 seconds in total, and for 3.98 of them everything waited at once. That is a desktop that hangs for seconds, and it is worse than the 1.28 seconds of the run before. Two things went wrong, and both are fixed.
 
 **The standstill was the soft limit, not a lack of memory.** Before the start the group `app.slice` held about 23.3 GiB, and at least 10 GiB of that were page cache: files the apps had read, which the kernel can drop at any time. Such pages count as use of the group and as available RAM at the same time. The soft limit was the use of the group plus the room above the reserve, but never more than RAM minus the reserve, which is 26.22 GiB here. With that much cache in the group this cap was only 2.9 GiB away, while 47% of RAM were still available. The hog ran into it at full speed. From there on the kernel held back the whole group, the desktop apps in it included, and swapped their pages out: 3.27 GiB of the group were in swap afterwards. Now the limit is the use of the group plus the room above the reserve and nothing else, with all of RAM as the only cap.
 
@@ -451,7 +439,7 @@ RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --targe
 
 Inside the machine there is zram as large as the RAM with the kernel settings of my desktop, set up by the test itself with `zramctl`, `mkswap` and `swapon`. Only in the two zram scenarios further down sexy-oom has to do that. There is a user `tester` with a running user manager and a second user `other`. A scenario starts its hog the way it would start on a desktop: in a scope of its own inside `app.slice` like a terminal tab does, as a system service of root, or as the other user. Next to it runs a stand-in for a desktop program in `app.slice`. It holds 150 MiB, touches them all the time, wakes up every 10 milliseconds and writes down how late each wake-up came. Every run also records the lowest point of available RAM, for how long tasks waited for memory and whether the OOM killer of the kernel stepped in. The scenarios are in `vmtest/guest/scenario/`, and what can be set for one is written at the top of its file.
 
-I ran all twelve systemd scenarios with 4.0.0 on Fedora 45 and on Arch Linux, and the OpenRC scenario on Alpine 3.25 with OpenRC 0.64.3. Each machine had kernel 7.3.9, 5.77 GiB of usable RAM and 6 cores, so the line is at 590 MiB available and the reserve at 886 MiB. All of them passed, and in none of them the OOM killer of the kernel stepped in. Where two numbers are given, the first one is Fedora and the second one Arch.
+I ran the eleven systemd scenarios of the following table on Fedora 45 and on Arch Linux, and the OpenRC scenario on Alpine 3.25 with OpenRC 0.64.3. Each machine had kernel 7.3.9, 5.77 GiB of usable RAM and 6 cores, so the line is at 590 MiB available and the reserve at 886 MiB. All of them passed, and in none of them the OOM killer of the kernel stepped in. Where two numbers are given, the first one is Fedora and the second one Arch.
 
 | Scenario | Result |
 | --- | --- |
@@ -466,10 +454,9 @@ I ran all twelve systemd scenarios with 4.0.0 on Fedora 45 and on Arch Linux, an
 | `protected`: the hog carries the name `gnome-shell` and takes RAM down to 7% available | Nothing is ended, neither the hog nor the program next to it. The log says `91% RAM in use. Largest consumer gnome-shell in vte-spawn-shell.scope (...) is protected. Other programs are spared.` Lowest point 408 and 405 MiB, tasks waited for memory for 0.60 and 0.73 seconds in total. |
 | `user-only`: installed by the user without sudo | The user service ends the own hog of the user in one action before the line. A hog of root that goes below the line is left alone, with `... cannot be ended from here. Your own apps are spared.` in the log. Removing leaves nothing behind. |
 | `handover`: the system service is stopped while both run | The user service says that it takes over, ends the hog in one action before the line and hands the ending back when the system service is started again. |
-| `upgrade`: Ramwache 3.2.0 is installed for the whole machine | sexy-oom refuses to install and names the command. After Ramwache has removed itself with that command, sexy-oom installs, and nothing of Ramwache is left. |
 | `openrc` on Alpine | `install-system` is refused, `install-openrc` sets up the service, the autostart and the soft limit on `sexy-oom.apps`. `run --sudo` and `run --doas` put a program of a user into that group. A hog of the user inside the group: one action, all six, lowest point 1227 MiB, no waiting. With `sexy_oom_scope=system` a hog of root outside the group: one action, all six, lowest point 1221 MiB. `uninstall-openrc` leaves only the settings in `/etc/conf.d` behind, and `install-openrc --system` works too. |
 
-With 4.1.0 I ran all of them again on the same three machines, together with the two new scenarios for the zram setup: 13 on Fedora, 13 on Arch and 2 on Alpine. All 28 passed, and again the OOM killer of the kernel never stepped in.
+When the zram setup was in, I ran all of them again on the same three machines, together with its two scenarios: 12 on Fedora, 12 on Arch and 2 on Alpine. All 26 passed, and again the OOM killer of the kernel never stepped in.
 
 | Scenario | Result |
 | --- | --- |
@@ -484,94 +471,57 @@ What `zram` does in its five boots:
 4. The same swap comes up at boot as a swap unit in `swap.target`, the way `zram-generator` does it. The service finds it and leaves it alone.
 5. The same swap comes from a stand-in for `zramswap.service` that takes four seconds. The service waits for it and leaves the swap alone. As a control I took the line that orders sexy-oom after that service out of the unit (`T_UNORDERED=1`): then sexy-oom took the device first and the other service failed, so the line is needed.
 
-In this second pass three things came out differently than in the table above. In `browser` the runaway process grew at about 300 instead of 700 MiB per second, so it was not ended before the line: on Fedora `At 90% RAM` at 585 MiB available, counted with 3.39 GiB, on Arch `Stalling before 90% RAM` at 859 MiB. In `stubborn` the `SIGKILL` came with `Grace period over` instead of `RAM critical`, at a lowest point of 495 and 492 MiB. And the stand-in was up to 42 ms late in the three `nuke` scenarios and up to 163 ms in `stubborn`. The binary of 4.0.0 did the same in `browser` when I ran it again right after, so it is not the version. I assume it is my host, which had 8 GiB in swap by then and was slower at handing memory to the machine. Each of these runs still ended what it should in one action.
+In this second pass three things came out differently than in the table above. In `browser` the runaway process grew at about 300 instead of 700 MiB per second, so it was not ended before the line: on Fedora `At 90% RAM` at 585 MiB available, counted with 3.39 GiB, on Arch `Stalling before 90% RAM` at 859 MiB. In `stubborn` the `SIGKILL` came with `Grace period over` instead of `RAM critical`, at a lowest point of 495 and 492 MiB. And the stand-in was up to 42 ms late in the three `nuke` scenarios and up to 163 ms in `stubborn`. The build of the first pass did the same in `browser` when I ran it again right after, so it is not the code. I assume it is my host, which had 8 GiB in swap by then and was slower at handing memory to the machine. Each of these runs still ended what it should in one action.
 
-Two more runs are about what went wrong on my desktop with 3.2.0. I made them with 4.0.0 only. For both the machine had 8 GiB of RAM and 12 cores, and the hogs ran at full speed in steps of 64 MiB (`VMTEST_MEM=8G VMTEST_CPUS=12 T_RATE=0 T_CHUNK=64`). I ran them with a build of 4.0.0 that still has the old behaviour and with the release.
+Two more runs are about what went wrong on my desktop with the original script. For both the machine had 8 GiB of RAM and 12 cores, and the hogs ran at full speed in steps of 64 MiB (`VMTEST_MEM=8G VMTEST_CPUS=12 T_RATE=0 T_CHUNK=64`). I ran them with a build that still has the old behaviour and with the fixed one.
 
-| Run | Old behaviour | 4.0.0 |
+| Run | Old behaviour | Fixed |
 | --- | --- | --- |
 | The app group holds 6 GiB of page cache before the start (`T_CACHE=6000`) | Soft limit at 6731 MiB. That is RAM minus the reserve and only 730 MiB above the use of the group, while 91% of RAM are available. The kernel throttled the group 2529 times, and tasks waited for memory for 0.14 seconds. | Soft limit at 7919 MiB, which is all of RAM. The group was not throttled once, and tasks waited for 0.007 seconds. |
 | The tab of the hog has a soft limit of its own at 1.5 GiB, so that the kernel holds the hog back (`T_HELD=1500 T_SETTLE=8`), three runs each | In two of the three runs `Stalling before 90% RAM` ended only 10 of the 12 processes. The other two kept growing to 4.5 and 4.7 GiB, and it took a second action about five seconds later to end them. In the third run it happened to get all 12. | In all three runs one action ended all 12, at 4.8 to 4.9 GiB available. Three more runs with a service that had only just started, without `T_SETTLE`, went the same way. |
 
 In both runs of the first row one action before the line ended all 12 processes. In the second row the stand-in was never more than 3 ms late: the waiting there was the hog itself, held back by its own limit.
 
-The scenarios `shared` and `openrc-shared` came with 4.1.1. A stand-in for a database runs as a system service: twelve processes that all map one block of 17% of RAM, which one of them has filled. For these scenarios and for the runs around them the machine had 1.5 GiB of RAM and 4 cores (`VMTEST_MEM=1536M VMTEST_CPUS=4`), because my host had no room for more that day. That makes 1443 MiB usable, the line at 144 MiB available and the block 245 MiB large. I ran both with 4.1.0 and with 4.1.1. Where two numbers are given, the first one is Fedora and the second one Arch.
+The scenarios `shared` and `openrc-shared` are about memory that several processes share. A stand-in for a database runs as a system service: twelve processes that all map one block of 17% of RAM, which one of them has filled. For these scenarios and for everything after them the machine had 1.5 GiB of RAM and 4 cores (`VMTEST_MEM=1536M VMTEST_CPUS=4`), because my host had no room for more by then. That makes 1443 MiB usable, the line at 144 MiB available and the block 245 MiB large. I ran both with 1.0.0 and, to see what they catch, with a build that still counts every process in full. Where two numbers are given, the first one is Fedora and the second one Arch.
 
-| Step of `shared` | 4.1.0 | 4.1.1 |
+| Step of `shared` | Every process counted in full | 1.0.0 |
 | --- | --- | --- |
-| The other eleven processes map the block while a hog of a user fills RAM at 11% per second | The database goes first: `Just before 90% RAM`, `SIGTERM to 11 processes (python3, 1.04 GiB total in database.service)`, on Arch `1.07 GiB`. The hog is only ended at the line, at 143 and 139 MiB available. Tasks waited for memory for 0.26 and 0.37 seconds in total. | One action: the four hog processes, at 297 and 275 MiB available. No process of the database is ended, and tasks never waited for memory. |
-| `preview` while the database is complete and an app of the user next to it holds a quarter of RAM. For 4.1.0 I left the hog out for that (`T_HOG=0`), on Fedora only | The database is listed with 2.95 GiB, twice the RAM of the machine, and `Would end now` names one of its processes. | The database is listed with 257 and 259 MiB. The kernel charges 257 and 259 MiB to it, process by process it comes to 3016 and 3037 MiB. `Would end now` names the app. |
+| The other eleven processes map the block while a hog of a user fills RAM at 11% per second | The database goes first: `Just before 90% RAM`, `SIGTERM to 11 processes (python3, 1.04 GiB total in database.service)`, on Arch `1.07 GiB`. The hog is only ended at the line, at 143 and 139 MiB available. Tasks waited for memory for 0.26 and 0.37 seconds in total. | One action: the four hog processes, at 281 and 260 MiB available. No process of the database is ended, and tasks never waited for memory. |
+| `preview` while the database is complete and an app of the user next to it holds a quarter of RAM. For the left column I left the hog out for that (`T_HOG=0`), on Fedora only | The database is listed with 2.95 GiB, twice the RAM of the machine, and `Would end now` names one of its processes. | The database is listed with 257 and 259 MiB. The kernel charges 257 and 259 MiB to it, process by process it comes to 3016 and 3037 MiB. `Would end now` names the app. |
 | `/dev/shm` is filled until 8% of RAM are available | The app is ended in one action. | The same. |
 
-The last step came out the same with both versions. I assume that by then the kernel had swapped most of the idle block out, and shared memory that is swapped out shows in no process, so the database did not look large any more. The unit tests cover that choice without swap.
+The last step came out the same with both builds. I assume that by then the kernel had swapped most of the idle block out, and shared memory that is swapped out shows in no process, so the database did not look large any more. The unit tests cover that choice without swap.
 
-`openrc-shared` does the first step on Alpine, with the scope set to the whole machine, the database in a cgroup of its own and a hog of root next to it. The kernel keeps a count for that group there too. With 4.1.1 one action ended the four hog processes at 302 MiB available, and `preview` listed the database with 258 MiB afterwards. With 4.1.0 the log says `SIGTERM to 11 processes (python3, 1.27 GiB total in database)`, and then at the line, at 135 MiB available, five processes of the group the hog runs in. One of them was the stand-in for the desktop.
+`openrc-shared` does the first step on Alpine, with the scope set to the whole machine, the database in a cgroup of its own and a hog of root next to it. The kernel keeps a count for that group there too. With 1.0.0 one action ended the four hog processes at 267 MiB available, and `preview` listed the database with 258 MiB afterwards. With every process counted in full the log says `SIGTERM to 11 processes (python3, 1.27 GiB total in database)`, and then at the line, at 135 MiB available, five processes of the group the hog runs in. One of them was the stand-in for the desktop.
 
-With 4.1.1 I also ran the remaining scenarios in that small machine: thirteen systemd ones on Fedora and on Arch and the two older OpenRC ones on Alpine. All of them passed in the end, and the OOM killer of the kernel never stepped in. Only `zram` on Arch failed at first, in two of three runs with 4.1.1 and in one with 4.1.0: the stand-in for `zram-generator` had no order towards udev, `zramctl` gave up with `failed to wait for initialized` and its swap never came up. It is ordered after udev now, and then the scenario passed three times in a row on Arch and once more on Fedora. With a quarter of the RAM and four cores the numbers do not compare to the tables above: in `nuke-tab` on Fedora one action ended the four hog processes at 273 MiB available, and in `browser` only the runaway process was ended, counted with 427 MiB.
+On my desktop counting shared memory once changed Chromium from 1.23 to 1.05 GiB in `preview`, and one census of 387 processes took about 1 ms longer.
+
+The scenario `build-step` came from my desktop. While these tests ran, a container build of rootless podman was compiling next to them and took RAM to 93%. sexy-oom ended nothing and logged `91% RAM in use. Largest consumer compile in buildah-buildah352704749 (2.29 GiB) is protected. Other programs are spared.` Rootless podman runs a step of a build in a group that it makes itself inside `app.slice`, next to `podman.service`. I looked at one with a build that only sleeps, and it sat in `user@1000.service/app.slice/buildah-buildah2353547648`. That group is no unit of systemd, and at that point only scopes, `app-*.service` and `background.slice` counted within a session. Now everything in `app.slice` counts.
+
+In the scenario a service of the user stands in for podman: it makes such a group and runs four hog processes in it, which fill RAM at 11% per second. After that the same hog runs as a service of the user itself. I ran it with the guard for the whole machine and with the one a user installs without sudo (`T_MODE=user`), and once on Fedora with the build from before that change.
+
+| Step of `build-step` | Before that change, Fedora | 1.0.0 |
+| --- | --- | --- |
+| The step of a build in a group of its own | Nothing is ended. The log says `91% RAM in use. Largest consumer python3 in buildah-vmtest (890.8 MiB) is protected. Other programs are spared.` RAM goes down to 0 MiB available, and it is the OOM killer of the kernel that ends the hog. | One action: `Just before 90% RAM`, `SIGTERM to 4 processes (python3, 721.2 MiB total in buildah-vmtest)`, at 282 and 278 MiB available. With the guard of the user alone at 271 and 282 MiB. |
+| The same hog as a service of the user | The same, with `leaky.service` in the log. Over both steps tasks waited for memory for 17.7 seconds in total, and the stand-in for the desktop stood still for up to 4.4 seconds at a time. | One action, at 308 and 254 MiB available, with the guard of the user alone at 278 and 305 MiB. In all four runs tasks never waited for memory, and the stand-in was at most 53 ms late. |
+
+With the final build of 1.0.0 I ran everything once more in that small machine: 14 scenarios on Fedora, 14 on Arch and 3 on Alpine. All 31 passed, and the OOM killer of the kernel never stepped in. In `nuke-tab` one action ended the four hog processes at 275 and 267 MiB available, with the line at 144 MiB. In `browser` only the runaway process was ended, at 315 and 323 MiB available. Tasks waited for memory in three scenarios only, the ones where that is the point: in `protected`, where nothing may be ended, for 0.55 and 1.25 seconds in total, in `slow-leak` for 0.55 and 0.62 and in `stubborn` for 0.51 and 0.59 seconds. The stand-in for the desktop was at most 115 ms late.
+
+A pass before that one had two things in it that were not the program. In `zram` on Arch the check for the name of the swap failed once: it asked `lsblk` right after the swap was made, and `lsblk` has the name from udev. The check waits for udev now and passed three more times on Arch. And one run was cut short from outside: the sexy-oom of my desktop ended the virtual machine while the container build from above filled RAM next to it.
 
 What these tests do not show:
 
 - The freeze itself. In the machine the app group only held clean page cache, and the kernel gets rid of that almost at once. So tasks hardly waited even while the group was throttled thousands of times. On my desktop the same limit meant 1.8 seconds of standstill, because there the group also held the memory of real apps that had to be swapped out. The machine shows the cause and that it is gone, but not the lag.
-- A real desktop. There is no GNOME and no graphics card in the machine, the apps are stand-ins, and it has 6 or 8 GiB of RAM instead of 30.
+- A real desktop. There is no GNOME and no graphics card in the machine, the apps are stand-ins, and it has 8 GiB of RAM at most instead of 30.
 - A real database or browser. The stand-in for `shared` has one anonymous block inside one cgroup. Memory that processes of two groups share is covered by the unit tests only. The same goes for a group whose cgroup is also charged for files in a tmpfs that no process maps: there the count of the kernel says nothing about the processes, and every one of them counts in full as before.
 - A group that is really growing and has processes in it that only map shared memory at that moment. Process by process sexy-oom cannot tell the two apart, so in such a group both count as growing.
-- 4.1.1 in a machine of the usual size. All of its runs had 1.5 GiB of RAM, and the rig is made for 6. At 1.5 GiB the stand-in for the desktop takes a fifth of RAM for a moment when it starts. In one of more than fifty runs sexy-oom ended it for that before the scenario had begun, and I ran that one again.
-- The original script on my desktop with 4.0.0. That run has not happened yet.
+- 1.0.0 in a machine of the usual size. The runs with 6 and 8 GiB of RAM were made before the counting of shared memory was in, and after that my host only had room for 1.5 GiB. So every scenario has passed with 1.0.0, but only in that small machine.
+- The original script on my desktop with 1.0.0. The runs of it that I describe above were made with earlier builds.
+- A real container build. In `build-step` a stand-in makes the same kind of group as rootless podman does. With the real podman I only looked where it puts a step, I did not fill RAM with one.
 - OpenRC on Gentoo. I tested OpenRC on Alpine only, and systemd only in the versions that Fedora 45 and Arch ship right now.
 - zram from the real packages. `zram-generator` and zram-tools were stand-ins that I wrote, which set up the same swap at the same point of the boot.
 - Other kernels. Every machine ran the kernel of my host, 7.3.9, with pages of 4 KiB. The fallback to swappiness 100 for old kernels never ran, and neither did a kernel without `zstd`.
 - A swap on disk next to the zram, and Fedora with SELinux in enforcing mode. Only the unit tests cover the first, nothing covers the second.
-
-## Changes in 4.1.1
-
-- Memory that several processes of a group share counts once for the group now. Before, every process counted all of it, so a database or a browser looked several times as large as it was. That could pick the wrong group: in the virtual machine 4.1.0 ended a database with a block of 245 MiB as `1.07 GiB`, while the hog that was filling RAM ran next to it. Merely mapping a block that was already there looked like growth.
-- The size of a group comes from the count the kernel keeps for its cgroup, see step 2 under "What happens at the kill line". On my desktop that changed Chromium from 1.23 to 1.05 GiB, and one census of 387 processes takes about 1 ms longer.
-- When sexy-oom works out how many processes it takes, a process that shares memory counts with its share only. The log names what several ended processes held together, not the sum of what each of them showed.
-- The service of a user no longer holds still because a database of the system looks larger than everything the user runs.
-- `vmtest/`: two new scenarios with a stand-in for a database, `shared` for systemd and `openrc-shared`.
-
-## Changes in 4.1.0
-
-- New option `--zram` for `install-system` and `install-openrc`. On a machine without zram swap the service sets one up before every start: as large as the RAM, `zstd`, priority 100, with the kernel values that fit it. A zram swap that is already active is never touched. Section 3 has the details.
-- `status` names that option when it finds no zram swap.
-- `vmtest/`: a scenario can restart its machine and go on afterwards. Two new scenarios use that, `zram` for systemd and `openrc-zram`.
-
-## Changes in 4.0.0
-
-- The program is called sexy-oom now. The binary, the services, the paths, the group for `--only-run` and the settings for OpenRC are renamed, see "Coming from Ramwache". An installation under the old name is not touched, but sexy-oom refuses to install next to it and names the command that removes it.
-- The soft limit is no longer capped at RAM minus the reserve. A group that holds a lot of page cache was throttled by that cap far above the reserve, on my desktop at 47% available RAM, and that froze the desktop for seconds.
-- When a group fills RAM very fast and the machine stalls or the line is reached, the choice of its processes also compares with the last regular census. A hog that the kernel is holding back goes in one action that way, instead of leaving some of its processes for a second one.
-- OpenRC: the service writes its log to `/var/log/sexy-oom.log`.
-- New folder `vmtest/`: tests in a virtual machine with real root, on Fedora and Arch with systemd and on Alpine with OpenRC.
-
-## Changes in 3.2.0
-
-- The guard acts before the kill line when a group provably fills RAM very fast: up to one second before the line at the pace of that moment, or as soon as the machine stalls on memory with the line at most three seconds away.
-- When a group is filling RAM very fast, the processes that are growing are ended, not all of its large ones. What merely is large next to them stays.
-- While RAM is falling fast towards the line, the service keeps the censuses of the last three seconds and measures at least ten times per second.
-- While RAM is falling, the measuring interval aims at the point one second before the line.
-- All messages, the help, the comments and this file are in English now.
-
-## Changes in 3.1.0
-
-- At the line it is no longer stubbornly one process per action, but as many as the shortage calls for. If a group fills RAM very fast, all of its large processes end in one action.
-- On a fast fall what decides is which group is growing right now, not the history of the last minutes.
-- The brake of eight actions per minute only applies when no culprit can be made out. If it applies, that is in the log and comes to the desktop as a notice.
-- The measuring interval follows the measured pace and the number of cores, with up to 50 measurements per second. After `SIGTERM` the service looks 40 times per second instead of ten times.
-- The soft limit no longer follows a group downwards that the kernel is squeezing, and it opens faster than it closes.
-- For several processes the log gives number, names, total size and all PIDs.
-- Lints in warn mode in `Cargo.toml`. The code passes without a warning.
-
-## Changes in 3.0.0
-
-- New system service: the guard ends processes from the line on for all users and for root, set up with `install-system` and sudo.
-- The user service leaves the ending to the system service, keeps the soft limit and shows its notices on the desktop. Without a system service it works as before.
-- The apps of a user now include all scopes of the session, for example a terminal tab outside `app.slice` too.
-- After `SIGKILL` the memory is freed at once through `process_mrelease`.
-- If a service already fails while setting up, systemd no longer restarts it endlessly.
-- OpenRC: `--system` for ending from all processes.
-- `status` shows system and user service separately. The protection list knows more system programs.
-- The source code is split into folders and small modules.
 
 ## License
 
