@@ -5,7 +5,7 @@ use super::files::{create_file, create_text};
 use super::units::{
     system_unit, systemd_unit, GLOBAL_UNIT, MARKER, SERVICE, SYSTEM_BIN, SYSTEM_UNIT,
 };
-use crate::control::{sys, Guard, Mode};
+use crate::control::{check_version, sys, Guard, Mode};
 use crate::metrics::Kernel;
 use crate::{control, err, read, termination, Result};
 use std::fs::File;
@@ -34,15 +34,7 @@ pub fn install_system(reserve: u8, kill_at: u8, zram: bool) -> Result<()> {
     if Guard::alive(&kernel).is_some() {
         return err("The system service is already running");
     }
-    let version = sys(&["show", "-p", "Version", "--value"])?;
-    let major = version
-        .split(|c: char| !c.is_ascii_digit())
-        .next()
-        .and_then(|s| s.parse::<u32>().ok())
-        .unwrap_or(0);
-    if major < 247 {
-        return err("systemd 247 or newer required");
-    }
+    check_version(&sys(&["show", "-p", "Version", "--value"])?)?;
     if sys(&["list-unit-files", "--plain", "--no-legend", SERVICE]).is_ok_and(|out| {
         out.lines()
             .any(|line| line.split_whitespace().next() == Some(SERVICE))
@@ -102,8 +94,12 @@ pub fn install_system(reserve: u8, kill_at: u8, zram: bool) -> Result<()> {
     // Anyone who is already logged in gets their user service right away.
     for (user, group) in control::sessions() {
         // An own installation in the user directory takes precedence over the unit for everyone.
-        if Path::new(&format!("/run/user/{user}/sexy-oom.state")).exists() {
-            println!("UID {user} already runs its own user service and it stays in place. If it comes from a version before 3.0, remove it there with uninstall and log in again.");
+        if kernel
+            .run
+            .join(format!("user/{user}/sexy-oom.state"))
+            .exists()
+        {
+            println!("UID {user} already runs its own user service and it stays in place.");
             continue;
         }
         if control::ctl_as(user, group, &["daemon-reload"])

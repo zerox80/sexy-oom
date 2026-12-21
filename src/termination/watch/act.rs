@@ -39,9 +39,10 @@ pub(super) struct Target {
 }
 
 /// From this much growth within `ms` milliseconds a group counts as the cause of
-/// the fast fall: a quarter of it is on that group.
+/// the fast fall: a quarter of what RAM fell in that time is on that group, and at
+/// least 32 MiB.
 pub(super) fn share(fall: u64, ms: u64) -> u64 {
-    (fall / 1000).saturating_mul(ms).max(128 * MIB) / 4
+    ((fall / 1000).saturating_mul(ms) / 4).max(32 * MIB)
 }
 
 impl Watch {

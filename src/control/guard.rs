@@ -1,7 +1,8 @@
 //! Runtime data of the system service under /run/sexy-oom.
 
+use super::mode::running;
 use crate::metrics::Kernel;
-use crate::{read, termination, Result};
+use crate::{termination, Result};
 use std::fs;
 use std::fs::OpenOptions;
 use std::io::Write;
@@ -34,13 +35,9 @@ impl Guard {
         if fields.next().is_some() {
             return None;
         }
-        // The name protects against a reused process ID. The process must also belong
-        // to the same user as the file, which only root can create.
-        let process = k.proc.join(pid.to_string());
+        // The process must belong to the same user as the file, which only root can create.
         let owner = fs::metadata(&path).ok()?.uid();
-        (fs::metadata(&process).ok()?.uid() == owner
-            && read(&process.join("comm")).is_ok_and(|name| name == "sexy-oom"))
-        .then_some(Self { pid, kill_at })
+        running(k, pid, owner).then_some(Self { pid, kill_at })
     }
     fn write(k: &Kernel, file: &str, text: &str) -> Result<()> {
         let dir = Self::dir(k);

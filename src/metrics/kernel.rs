@@ -54,6 +54,10 @@ impl Kernel {
     pub fn root(&self) -> PathBuf {
         self.sys.join("fs/cgroup")
     }
+    /// systemd is the service manager of this machine.
+    pub fn systemd(&self) -> bool {
+        self.run.join("systemd/system").is_dir()
+    }
     pub fn sample(&self, group: Option<&Path>) -> Result<Sample> {
         let (total, avail) = ram(&read(&self.proc.join("meminfo"))?)?;
         let psi = |p: PathBuf| read(&p).ok().and_then(|v| Psi::parse(&v));

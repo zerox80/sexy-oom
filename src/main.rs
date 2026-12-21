@@ -18,6 +18,9 @@ use std::sync::atomic::Ordering;
 fn main() {
     // `sexy-oom status | head -3` closes the output early. That is not a crash.
     // The service keeps the usual behavior, so systemd restarts it in that case.
+    // The text is the panic message of `print!` in the standard library, not a stable
+    // interface. Should a new Rust word it differently, a closed pipe shows a panic
+    // with exit code 101 again. Nothing else changes.
     if !matches!(std::env::args_os().nth(1), Some(a) if a == "_serve") {
         let usual = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {

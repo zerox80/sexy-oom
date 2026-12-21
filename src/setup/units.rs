@@ -7,7 +7,14 @@ pub const SERVICE: &str = "sexy-oom.service";
 
 pub(super) const MARKER: &str = "# Managed by sexy-oom";
 
-pub(super) const PRIVATE_UNIT:&str="# Managed by sexy-oom\n[Unit]\nDescription=Selected programs for sexy-oom\n\n[Slice]\nMemoryAccounting=yes\n";
+pub(super) const PRIVATE_UNIT: &str = concat!(
+    "# Managed by sexy-oom\n",
+    "[Unit]\n",
+    "Description=Selected programs for sexy-oom\n",
+    "\n",
+    "[Slice]\n",
+    "MemoryAccounting=yes\n",
+);
 
 pub(super) const RC_UNIT: &str = include_str!("../../openrc/sexy-oom");
 

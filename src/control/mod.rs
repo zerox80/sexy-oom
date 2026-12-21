@@ -19,7 +19,7 @@ pub use guard::Guard;
 pub use mode::{systemd, uid, user_only, Mode};
 pub use state::{active, alive, current_state, State};
 pub use system_service::serve_system;
-pub use systemctl::{ctl, ctl_as, sessions, sys};
+pub use systemctl::{check_version, ctl, ctl_as, sessions, sys};
 pub use target::reset;
 pub use user_service::serve;
 

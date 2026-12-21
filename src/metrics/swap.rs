@@ -72,13 +72,11 @@ pub fn swaps(text: &str, sys: &Path) -> Option<Vec<Swap>> {
             && name
                 .strip_prefix("/dev/zram")
                 .is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()));
-        let stats = if zram {
-            read(&sys.join("block").join(&name[5..]).join("mm_stat"))
-                .ok()
-                .and_then(|x| Zram::parse(&x))
-        } else {
-            None
-        };
+        let stats = name
+            .strip_prefix("/dev/")
+            .filter(|_| zram)
+            .and_then(|device| read(&sys.join("block").join(device).join("mm_stat")).ok())
+            .and_then(|x| Zram::parse(&x));
         list.push(Swap {
             name: name.to_string(),
             total,

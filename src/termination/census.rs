@@ -124,7 +124,7 @@ impl Group {
             return;
         }
         self.own = scaled(self.own, real, sum);
-        self.other = real - self.own;
+        self.other = real.saturating_sub(self.own);
         let part = self.best.as_ref().map(|p| self.part(p.details.mem));
         if let (Some(best), Some(part)) = (&mut self.best, part) {
             best.part = part;
