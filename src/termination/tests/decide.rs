@@ -161,7 +161,7 @@ fn system_service_ends_root_and_foreign_processes() {
         decide(&groups, Some(&base), 16 * GIB, false),
         Verdict::Culprit(db.into())
     );
-    // If the protected session itself grows, Ramwache ends nothing.
+    // If the protected session itself grows, sexy-oom ends nothing.
     let mut base = totals(&groups);
     base.insert(shell.into(), 100_000 * KB);
     assert_eq!(

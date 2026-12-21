@@ -30,7 +30,7 @@ fn accepts_only_this_users_group() {
     for p in [
         "/system.slice",
         "/user@1.service/app.slice",
-        "/user@1000.service/ramwache.slice",
+        "/user@1000.service/sexyoom.slice",
         "app.slice",
         "/../user@1000.service/app.slice",
     ] {
@@ -81,7 +81,7 @@ fn recovery_during_change() {
     for v in ["100", "200"] {
         let t = Temp::new();
         let target = target(&t);
-        t.put("state", "ramwache.apps 10 5 200 100");
+        t.put("state", "sexy-oom.apps 10 5 200 100");
         t.put("apps/memory.high", v);
         target.restore().unwrap();
         assert_eq!(read(&target.path.join("memory.high")).unwrap(), "max");
@@ -95,19 +95,19 @@ fn reject_corrupt_state() {
     for text in [
         "",
         "other 10 3 100 max",
-        "ramwache.apps 110 3 100 max",
-        "ramwache.apps 10 0 100 max",
-        "ramwache.apps 10 1 4 broken",
-        "ramwache.apps 10 3 100 max 50",
-        "ramwache.apps 10 3 100 max 90 extra",
+        "sexy-oom.apps 110 3 100 max",
+        "sexy-oom.apps 10 0 100 max",
+        "sexy-oom.apps 10 1 4 broken",
+        "sexy-oom.apps 10 3 100 max 50",
+        "sexy-oom.apps 10 3 100 max 90 extra",
     ] {
         t.put("state", text);
         assert!(State::load(&target.state).is_err());
     }
-    // Runtime data of Ramwache 2.1 without a kill line stays readable.
-    t.put("state", "ramwache.apps 10 3 100 max");
+    // Runtime data of sexy-oom 2.1 without a kill line stays readable.
+    t.put("state", "sexy-oom.apps 10 3 100 max");
     assert_eq!(State::load(&target.state).unwrap().unwrap().kill_at, 90);
-    t.put("state", "ramwache.apps 20 3 100 max 85");
+    t.put("state", "sexy-oom.apps 20 3 100 max 85");
     assert_eq!(State::load(&target.state).unwrap().unwrap().kill_at, 85);
 }
 
@@ -134,14 +134,14 @@ fn system_service_is_recognised_only_while_it_runs() {
     };
     guard.save(&k).unwrap();
     assert_eq!(
-        fs::read_to_string(t.0.join("run/ramwache/system.state")).unwrap(),
+        fs::read_to_string(t.0.join("run/sexy-oom/system.state")).unwrap(),
         "system 4242 85\n"
     );
     // File there, process not: counts as not active.
     assert_eq!(Guard::alive(&k), None);
     t.put("proc/4242/comm", "bash\n");
     assert_eq!(Guard::alive(&k), None);
-    t.put("proc/4242/comm", "ramwache\n");
+    t.put("proc/4242/comm", "sexy-oom\n");
     assert_eq!(Guard::alive(&k), Some(guard));
     for broken in [
         "",
@@ -152,7 +152,7 @@ fn system_service_is_recognised_only_while_it_runs() {
         "system 4242 85 x",
         "app.slice 4242 85",
     ] {
-        t.put("run/ramwache/system.state", broken);
+        t.put("run/sexy-oom/system.state", broken);
         assert_eq!(Guard::alive(&k), None, "{broken}");
     }
 }
@@ -179,11 +179,11 @@ fn desktop_gets_each_system_notice_once() {
     assert_eq!(late.poll(&k), None);
     // Control characters and overlong texts do not reach the desktop.
     t.put(
-        "run/ramwache/notice",
+        "run/sexy-oom/notice",
         &format!("7 a\u{1b}[31mb{}\n", "x".repeat(500)),
     );
     let shown = late.poll(&k).unwrap();
     assert!(shown.starts_with("a[31mb") && shown.chars().count() == 300);
-    fs::remove_file(t.0.join("run/ramwache/notice")).unwrap();
+    fs::remove_file(t.0.join("run/sexy-oom/notice")).unwrap();
     assert_eq!(late.poll(&k), None);
 }

@@ -89,7 +89,7 @@ impl Watch {
             }
             Verdict::Largest(_) => (
                 "\0".to_owned(),
-                format!("No culprit in sight and already {MAX_ACTIONS} actions within a minute. Ramwache is waiting."),
+                format!("No culprit in sight and already {MAX_ACTIONS} actions within a minute. sexy-oom is waiting."),
             ),
             Verdict::Blocked(name, bytes) => {
                 let text = blocked_text(groups, &name, bytes, scope);

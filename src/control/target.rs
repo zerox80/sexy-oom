@@ -92,7 +92,7 @@ impl Target {
             return Ok(());
         };
         if s.mode != self.mode {
-            return err("Another Ramwache instance is active");
+            return err("Another sexy-oom instance is active");
         }
         let value = self.high()?;
         if value != "max" && (value == s.high.to_string() || value == s.previous) {

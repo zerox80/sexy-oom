@@ -26,8 +26,8 @@ impl Paths {
                 return err("No OpenRC system found");
             }
             return Ok(Self {
-                bin: "/usr/local/bin/ramwache".into(),
-                unit: "/etc/init.d/ramwache".into(),
+                bin: "/usr/local/bin/sexy-oom".into(),
+                unit: "/etc/init.d/sexy-oom".into(),
                 extra: None,
             });
         }
@@ -41,9 +41,9 @@ impl Paths {
         }
         let units = config.join("systemd/user");
         Ok(Self {
-            bin: home.join(".local/bin/ramwache"),
+            bin: home.join(".local/bin/sexy-oom"),
             unit: units.join(SERVICE),
-            extra: (mode == Mode::Private).then(|| units.join("ramwache.slice")),
+            extra: (mode == Mode::Private).then(|| units.join("sexyoom.slice")),
         })
     }
     pub(super) fn files(&self) -> Vec<&Path> {

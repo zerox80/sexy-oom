@@ -33,9 +33,9 @@ pub(super) fn apps(g: &Path, mode: Mode, s: &Sample) -> Result<()> {
         .any(|l| l == "populated 0")
     {
         let launch = if mode.systemd() {
-            "ramwache run --"
+            "sexy-oom run --"
         } else {
-            "ramwache run --sudo --"
+            "sexy-oom run --sudo --"
         };
         println!("Hint       Empty group. Start programs with {launch} PROGRAM.");
     }

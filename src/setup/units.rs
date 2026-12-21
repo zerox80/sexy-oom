@@ -2,23 +2,23 @@
 
 use crate::control::Mode;
 
-pub const SERVICE: &str = "ramwache.service";
+pub const SERVICE: &str = "sexy-oom.service";
 
-pub(super) const MARKER: &str = "# Ramwache Rust 2";
+pub(super) const MARKER: &str = "# Managed by sexy-oom";
 
-pub(super) const PRIVATE_UNIT:&str="# Ramwache Rust 2\n[Unit]\nDescription=Selected programs for Ramwache\n\n[Slice]\nMemoryAccounting=yes\n";
+pub(super) const PRIVATE_UNIT:&str="# Managed by sexy-oom\n[Unit]\nDescription=Selected programs for sexy-oom\n\n[Slice]\nMemoryAccounting=yes\n";
 
-pub(super) const RC_UNIT: &str = include_str!("../../openrc/ramwache");
+pub(super) const RC_UNIT: &str = include_str!("../../openrc/sexy-oom");
 
 /// Call used in the unit of an own installation in the user directory.
-pub const USER_PROGRAM: &str = "\"%h/.local/bin/ramwache\"";
+pub const USER_PROGRAM: &str = "\"%h/.local/bin/sexy-oom\"";
 
-pub const SYSTEM_BIN: &str = "/usr/local/bin/ramwache";
+pub const SYSTEM_BIN: &str = "/usr/local/bin/sexy-oom";
 
-pub(super) const SYSTEM_UNIT: &str = "/etc/systemd/system/ramwache.service";
+pub(super) const SYSTEM_UNIT: &str = "/etc/systemd/system/sexy-oom.service";
 
 /// Applies to all users of the machine and starts at every login.
-pub(super) const GLOBAL_UNIT: &str = "/etc/systemd/user/ramwache.service";
+pub(super) const GLOBAL_UNIT: &str = "/etc/systemd/user/sexy-oom.service";
 
 /// Unit for the user service: soft limit and desktop notices. If no system service
 /// is running, it also ends processes itself at the kill line, but only its own apps.
@@ -27,7 +27,7 @@ pub fn systemd_unit(mode: Mode, reserve: u8, kill_at: u8, program: &str) -> Stri
     format!(
         r"{MARKER}
 [Unit]
-Description=Ramwache ({reserve}%% RAM reserve, ends processes from {kill_at}%%)
+Description=sexy-oom ({reserve}%% RAM reserve, ends processes from {kill_at}%%)
 Wants={group}
 After={group}
 ConditionUser=!@system
@@ -54,18 +54,18 @@ WantedBy=default.target
 }
 
 /// Unit for the system service. It runs as root and ends processes of all users
-/// from the kill line. Its runtime data is readable by everyone under /run/ramwache.
+/// from the kill line. Its runtime data is readable by everyone under /run/sexy-oom.
 pub fn system_unit(kill_at: u8) -> String {
     format!(
         r"{MARKER}
 [Unit]
-Description=Ramwache system service (ends processes from {kill_at}%% RAM in use, all users)
+Description=sexy-oom system service (ends processes from {kill_at}%% RAM in use, all users)
 StartLimitIntervalSec=0
 
 [Service]
 Type=notify
 ExecStart={SYSTEM_BIN} _serve system {kill_at}
-RuntimeDirectory=ramwache
+RuntimeDirectory=sexy-oom
 RuntimeDirectoryMode=0755
 Restart=on-failure
 RestartSec=2

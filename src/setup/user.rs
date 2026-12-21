@@ -14,20 +14,20 @@ use std::{fs, io};
 /// The `OpenRC` script with the chosen values as defaults.
 fn rc_unit(reserve: u8, kill_at: u8, wide: bool) -> String {
     let scope = if wide {
-        "ramwache_scope:-system"
+        "sexy_oom_scope:-system"
     } else {
-        "ramwache_scope:-group"
+        "sexy_oom_scope:-group"
     };
     RC_UNIT
         .replace(
-            "ramwache_reserve:-15",
-            &format!("ramwache_reserve:-{reserve}"),
+            "sexy_oom_reserve:-15",
+            &format!("sexy_oom_reserve:-{reserve}"),
         )
         .replace(
-            "ramwache_kill_at:-90",
-            &format!("ramwache_kill_at:-{kill_at}"),
+            "sexy_oom_kill_at:-90",
+            &format!("sexy_oom_kill_at:-{kill_at}"),
         )
-        .replace("ramwache_scope:-group", scope)
+        .replace("sexy_oom_scope:-group", scope)
 }
 
 /// How far the setup got. This decides what an abort rolls back.
@@ -83,7 +83,7 @@ fn set_up<'a>(
                     rc("add")?;
                 }
                 println!(
-                    "Ramwache active for {}. Target {}% available RAM. Ends processes from {}% in use.",
+                    "sexy-oom active for {}. Target {}% available RAM. Ends processes from {}% in use.",
                     mode.name(),
                     s.reserve,
                     s.kill_at
@@ -143,7 +143,7 @@ pub fn uninstall(systemd: bool) -> Result<()> {
     let mut mode = if systemd { Mode::Apps } else { Mode::OpenRc };
     let mut paths = Paths::new(mode)?;
     let unit = read(&paths.unit)?;
-    if systemd && unit.contains("_serve ramwache.slice ") {
+    if systemd && unit.contains("_serve sexyoom.slice ") {
         mode = Mode::Private;
         paths = Paths::new(mode)?;
     }
@@ -181,6 +181,6 @@ pub fn uninstall(systemd: bool) -> Result<()> {
     if systemd {
         ctl(&["daemon-reload"])?;
     }
-    println!("Ramwache removed. Apps that are already running keep running.");
+    println!("sexy-oom removed. Apps that are already running keep running.");
     Ok(())
 }

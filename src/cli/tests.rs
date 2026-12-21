@@ -16,8 +16,8 @@ fn installs_keep_buffer_above_kill_line() {
         let (_, reserve, kill_at) = options(action, &[]).unwrap();
         assert_eq!((reserve, kill_at), (15, 90));
     }
-    let rc = include_str!("../../openrc/ramwache");
-    assert!(rc.contains("ramwache_reserve:-15") && rc.contains("ramwache_kill_at:-90"));
+    let rc = include_str!("../../openrc/sexy-oom");
+    assert!(rc.contains("sexy_oom_reserve:-15") && rc.contains("sexy_oom_kill_at:-90"));
 }
 
 #[test]

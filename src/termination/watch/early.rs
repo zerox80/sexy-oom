@@ -102,7 +102,7 @@ impl Watch {
         Ok(false)
     }
 
-    /// Act before the line if the censuses kept name a group that Ramwache may end.
+    /// Act before the line if the censuses kept name a group that sexy-oom may end.
     /// A guess or a group it may not end waits for the line.
     fn lead(
         &mut self,

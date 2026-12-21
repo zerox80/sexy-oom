@@ -1,6 +1,7 @@
 //! Checks before an installation.
 
 use super::files::Paths;
+use super::predecessor;
 use super::units::SERVICE;
 use crate::control::{ctl, uid, Mode};
 use crate::metrics::Kernel;
@@ -10,6 +11,7 @@ use std::path::Path;
 
 pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
     crate::termination::check_support()?;
+    predecessor::refuse()?;
     for p in paths.files() {
         if p.symlink_metadata().is_ok() {
             return err(format!(
@@ -24,7 +26,7 @@ pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
         return err("No cgroup v2 hierarchy under /sys/fs/cgroup");
     }
     if control::state_path(mode.systemd())?.exists() {
-        return err("Ramwache is already running or was not stopped cleanly");
+        return err("sexy-oom is already running or was not stopped cleanly");
     }
     if mode.systemd() {
         let v = ctl(&["show", "-p", "Version", "--value"])?;
@@ -43,7 +45,7 @@ pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
                 .filter_map(|line| line.split_whitespace().next())
                 .any(|x| x == SERVICE || (mode == Mode::Private && x == mode.name()))
             {
-                return err("A Ramwache unit already exists");
+                return err("A sexy-oom unit already exists");
             }
         }
         if let Ok(g) = control::group(&kernel, mode) {
@@ -53,7 +55,7 @@ pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
         }
     } else {
         if root.join(mode.name()).exists() {
-            return err("The cgroup ramwache.apps already exists. Check it before installing");
+            return err("The cgroup sexy-oom.apps already exists. Check it before installing");
         }
         if !read(&root.join("cgroup.controllers"))?
             .split_whitespace()
@@ -65,14 +67,14 @@ pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
             .split_whitespace()
             .any(|s| s == "memory")
         {
-            let conf = fs::read_to_string("/etc/conf.d/ramwache").unwrap_or_default();
+            let conf = fs::read_to_string("/etc/conf.d/sexy-oom").unwrap_or_default();
             if !conf.lines().any(|l| {
                 matches!(
                     l.trim(),
-                    "ramwache_enable_memory=yes" | "ramwache_enable_memory=\"yes\""
+                    "sexy_oom_enable_memory=yes" | "sexy_oom_enable_memory=\"yes\""
                 )
             }) {
-                return err("Memory controller not active for subgroups. Check the option ramwache_enable_memory=yes in /etc/conf.d/ramwache");
+                return err("Memory controller not active for subgroups. Check the option sexy_oom_enable_memory=yes in /etc/conf.d/sexy-oom");
             }
         }
     }

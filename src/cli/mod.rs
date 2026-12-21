@@ -20,7 +20,7 @@ use std::ffi::OsString;
 
 fn help() {
     println!(
-        "Ramwache for Linux | default target {DEFAULT_RESERVE}% available RAM
+        "sexy-oom for Linux | default target {DEFAULT_RESERVE}% available RAM
   At {DEFAULT_KILL_AT}% RAM in use the service automatically ends a suitable process.
   status                           check RAM, zram, PSI and services
   preview                          show groups and candidates, no signal
@@ -107,7 +107,7 @@ pub fn dispatch() -> Result<()> {
             control::serve_system(termination::kill_at(arg(1)?)?)
         }
         Some("_serve") if (2..=4).contains(&args.len()) => {
-            // Units from Ramwache 2.1 do not pass a kill line.
+            // Units from sexy-oom 2.1 do not pass a kill line.
             let kill_at = match args.get(2) {
                 Some(_) => termination::kill_at(arg(2)?)?,
                 None => DEFAULT_KILL_AT,
@@ -121,13 +121,13 @@ pub fn dispatch() -> Result<()> {
         }
         Some("_reset") if args.len() == 1 => control::reset(Mode::parse(arg(0)?)?),
         Some("-V" | "--version") => {
-            println!("Ramwache {}", env!("CARGO_PKG_VERSION"));
+            println!("sexy-oom {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         Some("-h" | "--help" | "help") => {
             help();
             Ok(())
         }
-        _ => err("Invalid usage. See ramwache --help"),
+        _ => err("Invalid usage. See sexy-oom --help"),
     }
 }

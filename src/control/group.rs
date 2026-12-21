@@ -46,7 +46,7 @@ pub fn group(k: &Kernel, mode: Mode) -> Result<PathBuf> {
 
 pub fn state_path(systemd: bool) -> Result<PathBuf> {
     if !systemd {
-        return Ok("/run/ramwache-rs.state".into());
+        return Ok("/run/sexy-oom.state".into());
     }
     let path = env::var_os("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
@@ -54,5 +54,5 @@ pub fn state_path(systemd: bool) -> Result<PathBuf> {
     if !path.is_absolute() || fs::metadata(&path)?.uid() != uid()? {
         return err("Invalid XDG_RUNTIME_DIR");
     }
-    Ok(path.join("ramwache-rs.state"))
+    Ok(path.join("sexy-oom.state"))
 }

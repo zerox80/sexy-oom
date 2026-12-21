@@ -23,7 +23,7 @@ fn only_useful_processes_are_candidates() {
     assert_eq!((outside.own, outside.other), (0, 500_000 * KB));
     assert!(outside.best.is_none());
     let work = groups.remove(WORK).unwrap();
-    // Ramwache may only end the editor and the compiler. Everything else only counts.
+    // sexy-oom may only end the editor and the compiler. Everything else only counts.
     assert_eq!(work.own, 280_000 * KB);
     assert_eq!(work.other, 2_300_000 * KB);
     assert_eq!(work.lead.unwrap().0, 500_000 * KB);
@@ -41,7 +41,7 @@ fn small_or_protected_is_skipped() {
         "kwin_wayland",
         "Xorg",
         "systemd",
-        "ramwache",
+        "sexy-oom",
         "plasmashell",
         "pipewire",
         "Hyprland",

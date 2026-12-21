@@ -2,6 +2,7 @@
 
 use super::checks::root_with_systemd;
 use super::files::{create_file, create_text};
+use super::predecessor;
 use super::units::{
     system_unit, systemd_unit, GLOBAL_UNIT, MARKER, SERVICE, SYSTEM_BIN, SYSTEM_UNIT,
 };
@@ -18,6 +19,7 @@ use std::{fs, io};
 pub fn install_system(reserve: u8, kill_at: u8) -> Result<()> {
     root_with_systemd("install-system")?;
     termination::check_support()?;
+    predecessor::refuse()?;
     let files = [SYSTEM_BIN, SYSTEM_UNIT, GLOBAL_UNIT].map(Path::new);
     for p in files {
         if p.symlink_metadata().is_ok() {
@@ -47,7 +49,7 @@ pub fn install_system(reserve: u8, kill_at: u8) -> Result<()> {
         out.lines()
             .any(|line| line.split_whitespace().next() == Some(SERVICE))
     }) {
-        return err("A unit ramwache.service already exists on the system");
+        return err("A unit sexy-oom.service already exists on the system");
     }
     eprintln!("Warning: From {kill_at}% RAM in use, suitable processes are ended automatically, including those of root and other users. Unsaved data can be lost.");
     let mut created = Vec::new();
@@ -91,13 +93,13 @@ pub fn install_system(reserve: u8, kill_at: u8) -> Result<()> {
             fs::remove_file(f)?;
         }
         sys(&["daemon-reload"])?;
-        return err("Installation rolled back. Check the log: journalctl -u ramwache");
+        return err("Installation rolled back. Check the log: journalctl -u sexy-oom");
     }
-    println!("Ramwache now protects the whole machine. It ends processes from {kill_at}% RAM in use, including those of root and other users.");
+    println!("sexy-oom now protects the whole machine. It ends processes from {kill_at}% RAM in use, including those of root and other users.");
     // Anyone who is already logged in gets their user service right away.
     for (user, group) in control::sessions() {
         // An own installation in the user directory takes precedence over the unit for everyone.
-        if Path::new(&format!("/run/user/{user}/ramwache-rs.state")).exists() {
+        if Path::new(&format!("/run/user/{user}/sexy-oom.state")).exists() {
             println!("UID {user} already runs its own user service and it stays in place. If it comes from a version before 3.0, remove it there with uninstall and log in again.");
             continue;
         }
@@ -106,7 +108,7 @@ pub fn install_system(reserve: u8, kill_at: u8) -> Result<()> {
         {
             println!("User service for UID {user} started: soft limit with {reserve}% reserve and desktop notices.");
         } else {
-            println!("User service for UID {user} starts at the next login. To start it right now, run as that user: systemctl --user daemon-reload && systemctl --user start ramwache");
+            println!("User service for UID {user} starts at the next login. To start it right now, run as that user: systemctl --user daemon-reload && systemctl --user start sexy-oom");
         }
     }
     println!("All other users get their service automatically at login.");
@@ -162,6 +164,6 @@ pub fn uninstall_system() -> Result<()> {
         }
     }
     sys(&["daemon-reload"])?;
-    println!("Ramwache removed. Programs that are already running keep running.");
+    println!("sexy-oom removed. Programs that are already running keep running.");
     Ok(())
 }

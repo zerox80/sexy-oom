@@ -42,13 +42,13 @@ fn only_application_scopes() {
 fn explicit_openrc_only() {
     let s = Scope {
         mode: Mode::OpenRc,
-        relative: "/ramwache.apps".into(),
+        relative: "/sexy-oom.apps".into(),
         owner: 0,
         everything: false,
         guess: false,
     };
-    assert!(s.contains("0::/ramwache.apps"));
-    assert!(!s.contains("0::/ramwache.apps-old"));
+    assert!(s.contains("0::/sexy-oom.apps"));
+    assert!(!s.contains("0::/sexy-oom.apps-old"));
     assert!(!s.allows(0));
     assert!(!s.allows(999));
     assert!(!s.allows(65534));

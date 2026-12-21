@@ -78,14 +78,14 @@ impl Candidate {
 /// A group with everything that runs in it. Usually that is exactly one app.
 #[derive(Default)]
 pub(super) struct Group {
-    /// Sum of the processes Ramwache may end.
+    /// Sum of the processes sexy-oom may end.
     pub(super) own: u64,
     /// Sum of all others: root, other users, protected programs, other groups.
     pub(super) other: u64,
     /// The largest of them, for a readable notice.
     pub(super) lead: Option<(u64, String)>,
     pub(super) best: Option<Candidate>,
-    /// All processes in the group that Ramwache may end.
+    /// All processes in the group that sexy-oom may end.
     pub(super) picks: Vec<Entry>,
 }
 

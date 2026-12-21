@@ -17,7 +17,7 @@ use std::{env, process};
 pub fn serve_system(kill_at: u8) -> Result<()> {
     if uid()? != 0 {
         return err(
-            "The system service needs root rights. Set up with: sudo ramwache install-system",
+            "The system service needs root rights. Set up with: sudo sexy-oom install-system",
         );
     }
     if env::var_os("NOTIFY_SOCKET").is_none() {

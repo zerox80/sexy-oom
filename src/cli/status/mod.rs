@@ -47,8 +47,8 @@ fn manager() -> &'static str {
 fn services(wide: bool, own: bool, service: &'static str) {
     let system = match (wide, systemd()) {
         (true, _) => "active | also ends processes of root and other users",
-        (false, true) => "not set up | to set up: sudo ramwache install-system",
-        (false, false) => "not set up | to set up: ramwache install-openrc --system",
+        (false, true) => "not set up | to set up: sudo sexy-oom install-system",
+        (false, false) => "not set up | to set up: sexy-oom install-openrc --system",
     };
     println!("System-wide {system}");
     if !own {
@@ -56,9 +56,9 @@ fn services(wide: bool, own: bool, service: &'static str) {
     }
     let part = match (wide, systemd(), service) {
         (true, true, "active") => "active | soft limit and desktop notices",
-        (true, false, "active") => "active | soft limit for ramwache.apps",
+        (true, false, "active") => "active | soft limit for sexy-oom.apps",
         (false, true, "active") => "active | ends your own apps only",
-        (false, false, "active") => "active | ends only programs in ramwache.apps",
+        (false, false, "active") => "active | ends only programs in sexy-oom.apps",
         (true, true, "inactive or not confirmed") => {
             "inactive | without it the soft limit and desktop notices are missing"
         }

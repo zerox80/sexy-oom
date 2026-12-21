@@ -23,11 +23,11 @@ pub fn run(mut args: &[OsString]) -> Result<()> {
         args = args.get(1..).unwrap_or_default();
     }
     let Some((program, rest)) = args.split_first() else {
-        return err("Specify a program, e.g. ramwache run -- cat /proc/self/cgroup");
+        return err("Specify a program, e.g. sexy-oom run -- cat /proc/self/cgroup");
     };
     let s = current_state()?
         .filter(alive)
-        .ok_or("Ramwache is not active")?;
+        .ok_or("sexy-oom is not active")?;
     if s.mode.systemd() {
         if helper.is_some() {
             return err("On systemd, use run without --sudo or --doas");
@@ -50,7 +50,7 @@ pub fn run(mut args: &[OsString]) -> Result<()> {
     }
     // Only hand the caller's PID to the fixed group. Neither the target program nor its
     // arguments are passed on to sudo or doas.
-    let procs = "/sys/fs/cgroup/ramwache.apps/cgroup.procs";
+    let procs = "/sys/fs/cgroup/sexy-oom.apps/cgroup.procs";
     let pid = format!("{}\n", process::id());
     if let Some(tool) = helper {
         let mut child = Command::new(tool)
@@ -73,7 +73,7 @@ pub fn run(mut args: &[OsString]) -> Result<()> {
     }
     if !read(Path::new("/proc/self/cgroup"))?
         .lines()
-        .any(|l| l == "0::/ramwache.apps")
+        .any(|l| l == "0::/sexy-oom.apps")
     {
         return err("Group switch not confirmed");
     }

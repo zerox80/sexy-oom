@@ -1,4 +1,4 @@
-//! Runtime data of the system service under /run/ramwache.
+//! Runtime data of the system service under /run/sexy-oom.
 
 use crate::metrics::Kernel;
 use crate::{read, termination, Result};
@@ -9,7 +9,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// Runtime data of the system service under /run/ramwache. Anyone can read it,
+/// Runtime data of the system service under /run/sexy-oom. Anyone can read it,
 /// only root can write it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Guard {
@@ -19,7 +19,7 @@ pub struct Guard {
 
 impl Guard {
     pub(super) fn dir(k: &Kernel) -> PathBuf {
-        k.run.join("ramwache")
+        k.run.join("sexy-oom")
     }
     /// The running system service, if there is one.
     pub fn alive(k: &Kernel) -> Option<Self> {
@@ -39,7 +39,7 @@ impl Guard {
         let process = k.proc.join(pid.to_string());
         let owner = fs::metadata(&path).ok()?.uid();
         (fs::metadata(&process).ok()?.uid() == owner
-            && read(&process.join("comm")).is_ok_and(|name| name == "ramwache"))
+            && read(&process.join("comm")).is_ok_and(|name| name == "sexy-oom"))
         .then_some(Self { pid, kill_at })
     }
     fn write(k: &Kernel, file: &str, text: &str) -> Result<()> {

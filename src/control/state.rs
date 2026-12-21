@@ -12,7 +12,7 @@ use std::{fs, io, process};
 /// The service process from the runtime data is still running. The name protects
 /// against a process ID that has been reused in the meantime.
 pub fn alive(s: &State) -> bool {
-    read(Path::new(&format!("/proc/{}/comm", s.pid))).is_ok_and(|name| name == "ramwache")
+    read(Path::new(&format!("/proc/{}/comm", s.pid))).is_ok_and(|name| name == "sexy-oom")
 }
 
 /// Running and has set its soft limit.
@@ -50,7 +50,7 @@ impl State {
             Err(e) => return Err(e.into()),
         };
         let fields: Vec<_> = text.split_whitespace().collect();
-        // Ramwache 2.1 wrote five fields, back then the limit was fixed at 90%.
+        // sexy-oom 2.1 wrote five fields, back then the limit was fixed at 90%.
         let (mode, reserve, pid, high, previous, kill_at) = match fields.as_slice() {
             [mode, reserve, pid, high, previous] => (mode, reserve, pid, high, previous, None),
             [mode, reserve, pid, high, previous, kill_at] => {

@@ -3,6 +3,7 @@
 mod checks;
 mod files;
 mod openrc;
+mod predecessor;
 mod system;
 #[cfg(test)]
 mod tests;

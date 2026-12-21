@@ -62,16 +62,16 @@ fn kernel_snapshot() {
     );
     for file in [
         "proc/pressure/memory",
-        "sys/fs/cgroup/ramwache.apps/memory.pressure",
+        "sys/fs/cgroup/sexy-oom.apps/memory.pressure",
     ] {
         t.put(file, "some avg10=0\nfull avg10=0");
     }
     t.put("sys/fs/cgroup/cgroup.controllers", "cpu memory");
     t.put(
-        "sys/fs/cgroup/ramwache.apps/memory.current",
+        "sys/fs/cgroup/sexy-oom.apps/memory.current",
         &(12 * GIB).to_string(),
     );
-    t.put("sys/fs/cgroup/ramwache.apps/memory.high", "max");
+    t.put("sys/fs/cgroup/sexy-oom.apps/memory.high", "max");
     let k = t.kernel();
     let g = control::group(&k, Mode::OpenRc).unwrap();
     let s = k.sample(Some(&g)).unwrap();

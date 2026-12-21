@@ -3,7 +3,7 @@
 use super::census::{totals, Census, Totals};
 use std::collections::HashMap;
 
-/// The memory of every process Ramwache may end.
+/// The memory of every process sexy-oom may end.
 pub(super) type Sizes = HashMap<u32, u64>;
 
 pub(super) struct Snapshot {

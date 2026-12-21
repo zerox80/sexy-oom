@@ -20,16 +20,16 @@ impl Mode {
     pub fn parse(name: &str) -> Result<Self> {
         match name {
             "app.slice" => Ok(Self::Apps),
-            "ramwache.slice" => Ok(Self::Private),
-            "ramwache.apps" => Ok(Self::OpenRc),
+            "sexyoom.slice" => Ok(Self::Private),
+            "sexy-oom.apps" => Ok(Self::OpenRc),
             _ => err("Invalid group"),
         }
     }
     pub const fn name(self) -> &'static str {
         match self {
             Self::Apps => "app.slice",
-            Self::Private => "ramwache.slice",
-            Self::OpenRc => "ramwache.apps",
+            Self::Private => "sexyoom.slice",
+            Self::OpenRc => "sexy-oom.apps",
         }
     }
     pub fn systemd(self) -> bool {

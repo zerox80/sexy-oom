@@ -6,8 +6,8 @@ use std::process::Command;
 
 pub(super) fn rc(action: &str) -> Result<()> {
     let (binary, args) = match action {
-        "add" | "del" => ("rc-update", vec![action, "ramwache", "default"]),
-        _ => ("rc-service", vec!["ramwache", action]),
+        "add" | "del" => ("rc-update", vec![action, "sexy-oom", "default"]),
+        _ => ("rc-service", vec!["sexy-oom", action]),
     };
     let bin = ["/sbin", "/usr/sbin", "/usr/bin"]
         .iter()

@@ -11,7 +11,7 @@ pub(super) fn protected(name: &str) -> bool {
             | "openrc"
             | "openrc-init"
             | "supervise-daemon"
-            | "ramwache"
+            | "sexy-oom"
             | "dbus-daemon"
             | "dbus-broker"
             | "pipewire"
@@ -131,7 +131,7 @@ pub(super) fn protected(name: &str) -> bool {
         "hyprlock",
         "xfce4-screens",
         "kwin_wayland",
-        "ramwache-",
+        "sexy-oom-",
     ]
     .iter()
     .any(|s| name.starts_with(s))

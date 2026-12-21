@@ -41,7 +41,7 @@ pub(super) fn grown(groups: &Census, base: &Totals, floor: u64) -> Option<Verdic
 
 /// Who gets hit? First the group that grew the most recently, because it
 /// caused the shortage. If nothing grows noticeably, the largest own group.
-/// If something that cannot be ended is larger, Ramwache waits until the critical mark.
+/// If something that cannot be ended is larger, sexy-oom waits until the critical mark.
 pub(super) fn decide(
     groups: &Census,
     base: Option<&Totals>,
