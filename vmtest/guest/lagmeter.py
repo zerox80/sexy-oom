@@ -22,7 +22,12 @@ def end(*_):
 
 signal.signal(signal.SIGTERM, end)
 size = int(sys.argv[2]) if len(sys.argv) > 2 else 150
-work = bytearray(os.urandom(1 << 20) * size)
+# Filled piece by piece: built in one go it would take twice its size for a moment.
+block = os.urandom(1 << 20)
+work = bytearray(size << 20)
+for piece in range(size):
+    work[piece << 20:(piece + 1) << 20] = block
+    time.sleep(0.004)
 pages = len(work) // 4096
 worst = total = 0.0
 late = 0

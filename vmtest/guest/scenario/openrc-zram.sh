@@ -32,7 +32,8 @@ case $BOOT in
     check "it is as large as the RAM" zram_as_large_as_ram /dev/zram0
     check "it compresses with zstd" grep -q '\[zstd\]' /sys/block/zram0/comp_algorithm
     check "the swap carries the name sexy-oom" named /dev/zram0
-    check "swapon and lsblk show it under that name" sh -c "swapon --show=NAME,LABEL --noheadings | grep -q '^/dev/zram0  *sexy-oom' && lsblk -no FSTYPE,LABEL /dev/zram0 | grep -q '^swap  *sexy-oom'"
+    # lsblk has the name from udev, which reads the new swap a moment after it was made.
+    check "swapon and lsblk show it under that name" wait_for 5 sh -c "swapon --show=NAME,LABEL --noheadings | grep -q '^/dev/zram0  *sexy-oom' && lsblk -no FSTYPE,LABEL /dev/zram0 | grep -q '^swap  *sexy-oom'"
     check "swappiness 180, page-cluster 0, watermark boost 0 and scale 125 are set" tuned
     check "the init script sets zram up by default now" grep -q 'sexy_oom_zram:-yes' "$init"
     check "the service runs" rc-service sexy-oom status
