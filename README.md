@@ -124,12 +124,13 @@ After that install sexy-oom as described below. Settings in `/etc/conf.d/ramwach
 | OpenRC | `sudo ./sexy-oom install-openrc` | Only programs started with `sexy-oom run`, in `sexy-oom.apps` |
 | OpenRC, whole machine | `sudo ./sexy-oom install-openrc --system` | Soft limit as above, ending applies to all processes |
 
-All installations know two options.
+All installations know these options.
 
 | Option | Meaning | Default |
 | --- | --- | --- |
 | `--kill-at 70..97` | Processes are ended from this percentage of RAM in use | 90 |
 | `--reserve 5..40` | Reserve of available RAM that the soft limit is meant to keep | 15 |
+| `--zram` | Set up zram swap if the machine has none, see section 3. Only for `install-system` and `install-openrc`, because a swap device needs root. | off |
 
 The reserve has to be above the kill line, so at least 11 with `--kill-at 90`. Otherwise the soft limit would only take effect when processes are already being ended. If you only give `--kill-at`, the reserve moves up by itself where needed.
 
@@ -148,6 +149,8 @@ sexy-oom status
 ```bash
 sudo sexy-oom preview
 ```
+
+If the machine has no zram swap yet, `sudo ./sexy-oom install-system --zram` sets one up as well. Section 3 says what exactly that does.
 
 The installation creates three files and starts everything right away:
 
@@ -249,6 +252,8 @@ The test should print `0::/sexy-oom.apps`. The installation sets up the autostar
 
 With `sudo ./sexy-oom install-openrc --system` the service ends processes from all of the machine instead of just the group. Without a group per app that comes down to the largest unprotected process. Later you switch this on with `sexy_oom_scope=system` in `/etc/conf.d/sexy-oom`.
 
+With `--zram` the init script sets up zram swap before the service starts, if the machine has none. Later you switch that on or off with `sexy_oom_zram=yes` or `no` in the same file. Section 3 says what exactly it does.
+
 The program itself is started as a normal user. `--sudo`, or `--doas` as an alternative, only serves to write its own process ID into the fixed group through `/usr/bin/tee`. The helper may ask for your password in the terminal. Do not grant blanket passwordless rights for `tee`. With enough cgroup delegation you can also use `run -- PROGRAM`. Programs that are already running are not moved. A new window of an app that is already running can stay outside the group.
 
 | Task | Command |
@@ -261,9 +266,13 @@ The program itself is started as a normal user. `--sudo`, or `--doas` as an alte
 
 The program is at `/usr/local/bin/sexy-oom`, the init script at `/etc/init.d/sexy-oom`. Your own settings under `/etc/conf.d` are kept. There `sexy_oom_reserve=15`, `sexy_oom_kill_at=90` and `sexy_oom_scope=group` override the defaults of the installation. If the reserve is not above the kill line, the service raises it to the smallest fitting value at start and writes that to the log. A group that is still in use stays in place on stop, without the sexy-oom limit. Before installing again the programs have to leave that group and the empty group has to be removed.
 
-## 3. Check zram and the regulation
+## 3. zram and the regulation
 
-sexy-oom works with zram swap that is already active. It creates no swap devices, runs no `swapoff` and changes neither the global swappiness nor the compression method. Check `swapon --show` and `zramctl` if needed. Without zram the kill line stays active too.
+sexy-oom works with zram swap that is already active, and on a machine without one it can set it up itself. Without zram the kill line stays active too.
+
+### A zram that is already there
+
+sexy-oom leaves it as it is. It creates no second device, runs no `swapoff` and changes neither the global swappiness nor the compression method. That also holds with `--zram`. Check `swapon --show` and `zramctl` if needed.
 
 | System | Where to look for zram |
 | --- | --- |
@@ -272,7 +281,40 @@ sexy-oom works with zram swap that is already active. It creates no swap devices
 | Gentoo with OpenRC | [sys-block/zram-init](https://packages.gentoo.org/packages/sys-block/zram-init) and its [configuration](https://github.com/vaeth/zram-init/blob/main/openrc/conf.d/zram-init) |
 | Gentoo with systemd | Check existing swap units or the configuration of the [zram-generator](https://github.com/systemd/zram-generator) |
 
-`sexy-oom status` shows the available RAM, the target, the kill line, the group, its soft limit, PSI and the swap usage. For zram it tells the logical size from the RAM actually used.
+### Let sexy-oom set up zram
+
+```bash
+sudo ./sexy-oom install-system --zram
+```
+
+Under OpenRC it is `sudo ./sexy-oom install-openrc --zram`. The installation for just your own user refuses the option, because a swap device needs root.
+
+With the option the service looks before every start whether a zram swap is active. If one is, no matter who set it up, nothing happens. If none is, sexy-oom sets up this:
+
+| What | Value |
+| --- | --- |
+| Device | The first zram device nobody uses, or a new one. If the kernel shows no zram yet, the module is loaded with `modprobe zram`. |
+| Size | As large as the RAM. That is the size of the data before compression. zram only takes RAM for what is actually stored in it. |
+| Compression | `zstd` if the kernel offers it, otherwise the method the kernel has chosen itself |
+| Swap | Priority 100, so it is used before a swap on disk. The swap carries the name `sexy-oom`: `swapon --show=NAME,PRIO,LABEL` and `lsblk -o NAME,FSTYPE,LABEL` show it. |
+| `vm.swappiness` | 180. Kernels that take 100 at most get 100. |
+| `vm.page-cluster` | 0, no read-ahead from swap |
+| `vm.watermark_boost_factor` | 0 |
+| `vm.watermark_scale_factor` | 125, so the kernel starts to make room earlier and in smaller steps |
+| zswap | Switched off if zram is the only swap, otherwise the same pages would be compressed twice. With a swap on disk next to it zswap stays as it is. |
+
+These are the values of my desktop, the ones all load tests in this file ran with. The kernel values are only set together with the swap, never on their own.
+
+sexy-oom writes no file for this: no swap unit, nothing in `/etc/fstab` or `/etc/sysctl.d`. What it sets up lives until the next restart of the machine, and then the service sets it up again when it starts. The only thing on disk is one line in the service file, `ExecStartPre=-/usr/local/bin/sexy-oom _zram`, or the default `sexy_oom_zram=yes` in the init script.
+
+- At installation the swap comes first. If it cannot be set up, for example because the kernel has no zram, nothing is installed and the reason is printed.
+- At a later start the service starts either way. If the swap could not be set up, the reason is in its log, under OpenRC on the console.
+- If another tool sets up zram at boot, that one wins. A swap from `zram-generator` belongs to `swap.target` and is active before any service starts. The system service also orders itself after `zramswap.service` from zram-tools, `zram-config.service`, `zram-init.service` and `zramd.service`. Under OpenRC the init script starts after `swap` and `zram-init`. If your tool sets up zram later than that under another name, leave `--zram` out.
+- Removing sexy-oom does not switch the swap off, because everything in it would have to fit back into RAM at that moment. `uninstall-system` and `uninstall-openrc` say so. After the next restart of the machine the swap and the kernel values are gone.
+
+### What status shows
+
+`sexy-oom status` shows the available RAM, the target, the kill line, the group, its soft limit, PSI and the swap usage. Without a zram swap it names the option above. For zram it tells the logical size from the RAM actually used.
 
 - sexy-oom reads `MemAvailable` and `MemTotal` every 50 to 1000 milliseconds, depending on the distance to the kill line, and every 20 while RAM is falling clearly. The interval assumes a good 1 GiB of growth per second and core, at least 6 GiB per second, and twice the pace it has just measured. While RAM is falling, it aims at the point one second before the line, and within three seconds of the line it measures at least ten times per second. As long as the system service does the ending, the user service stays at ten measurements per second at most. The zram capacity is not added to the physical RAM.
 - Above the target the group may grow by the room that is left above the reserve: the soft limit is the current use of the group plus that room. Page cache of the group is part of its use and of available RAM at the same time, so on a machine with a lot of cache the sum reaches all of RAM. The limit is then set to all of RAM and does nothing until the reserve comes close. Up to 3.2.0 it was capped at RAM minus the reserve, and a group full of page cache was throttled far above the reserve. The first soft limit is at least at the current usage. When memory is short it is not raised along with a growing program all the time. It does not follow a group downwards either that the kernel is squeezing right now, but stays where it was when the reserve was undercut. It tightens every three seconds at the earliest, it may open after one.
@@ -312,12 +354,13 @@ The source is split into folders by task. Every file has one topic and stays bel
 | `src/control/` | the two services and everything on the running system: soft limit, change journal, calls to systemd, runtime data of the system service, notices |
 | `src/termination/` | choosing and ending: limits, protection list, scope, census, pace of the fall, stall, verdict, extent of an action, signals, the watch, preview |
 | `src/setup/` | installation: service files, checks, user and system installation |
+| `src/zram/` | zram swap for a machine without one: choosing and sizing the device, the swap header, switching it on, kernel values |
 | `openrc/sexy-oom` | init script for OpenRC |
 | `vmtest/` | tests in a virtual machine with real root: building the images, the runner, the scenarios |
 
-The unit tests are next to the code, in `tests.rs` or a folder `tests/`. Direct kernel calls exist only in `src/termination/syscall.rs`: signals through the process directory, `mlockall` and `process_mrelease`. Everywhere else unsafe code is forbidden. The defaults of 15% reserve and 90% kill line are in `src/policy/buffer.rs` and `src/termination/limits.rs`.
+The unit tests are next to the code, in `tests.rs` or a folder `tests/`. Direct kernel calls exist only in `src/termination/syscall.rs`, for signals through the process directory, `mlockall` and `process_mrelease`, and in `src/zram/swapon.rs` for `swapon`. Everywhere else unsafe code is forbidden. The defaults of 15% reserve and 90% kill line are in `src/policy/buffer.rs` and `src/termination/limits.rs`.
 
-The 102 tests use simulated readings, temporary files and test processes started for them. Among other things they check the exact threshold, the choice by group and growth, the number of processes per action, a group of several real processes that ends in one action, a hog the kernel is holding back whose processes still all go at once, which regular census that comparison goes back to, the actions before the line when racing and when stalling and the cases in which they must not happen, the measuring interval, the soft limit of a group that is full of page cache, sparing others when the cause is somebody else's, the scope of the system service including root and other users, the real signals including the immediate `SIGKILL` at critical RAM, the handover between user and system service, several swap devices, the service files, the OpenRC init script and the refusal to install next to Ramwache. Run them as a normal user. On machines with systemctl, creating and removing the autostart links is checked too, in an isolated directory.
+The 116 tests use simulated readings, temporary files and test processes started for them. Among other things they check the exact threshold, the choice by group and growth, the number of processes per action, a group of several real processes that ends in one action, a hog the kernel is holding back whose processes still all go at once, which regular census that comparison goes back to, the actions before the line when racing and when stalling and the cases in which they must not happen, the measuring interval, the soft limit of a group that is full of page cache, sparing others when the cause is somebody else's, the scope of the system service including root and other users, the real signals including the immediate `SIGKILL` at critical RAM, the handover between user and system service, several swap devices, the service files, the OpenRC init script and the refusal to install next to Ramwache. For zram they rebuild `/proc`, `/sys` and `/dev` in a temporary folder and check the size, the compression method, the swap header byte by byte, the kernel values, a device that is in use for something else, a failed start that leaves nothing behind, and that a zram swap of someone else stays exactly as it was. Run them as a normal user. On machines with systemctl, creating and removing the autostart links is checked too, in an isolated directory.
 
 ### Load test of 3.0.0
 
@@ -397,8 +440,8 @@ The folder `vmtest/` tests the real thing: the installed service with real root,
 | Script | What it does |
 | --- | --- |
 | `vmtest/build-image.sh fedora` | Builds the root file system from the official container image with rootless podman and turns it into an ext4 image. `arch` and `alpine` work the same way. |
-| `vmtest/run.sh fedora nuke-tab` | Boots that image with QEMU and KVM and the kernel of the host, by default with 6 GiB of RAM and 6 cores. The scenarios and the binary reach the machine on a second disk, and what it writes to its serial line is printed. Every run starts from the untouched image. |
-| `vmtest/all.sh fedora` | Runs every scenario in a machine of its own and prints one line per result. On `alpine` that is the one scenario for OpenRC. |
+| `vmtest/run.sh fedora nuke-tab` | Boots that image with QEMU and KVM and the kernel of the host, by default with 6 GiB of RAM and 6 cores. The scenarios and the binary reach the machine on a second disk, and what it writes to its serial line is printed. Every run starts from the untouched image. A scenario can restart its machine: then the same disk boots again and the scenario goes on where it was. |
+| `vmtest/all.sh fedora` | Runs every scenario in a machine of its own and prints one line per result. On `alpine` these are the two scenarios for OpenRC. |
 
 Nothing of this needs root on the host. It needs QEMU with KVM, podman, `mkfs.ext4` and a statically linked build of the program:
 
@@ -406,7 +449,7 @@ Nothing of this needs root on the host. It needs QEMU with KVM, podman, `mkfs.ex
 RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --target x86_64-unknown-linux-gnu
 ```
 
-Inside the machine there is zram as large as the RAM with the kernel settings of my desktop, a user `tester` with a running user manager and a second user `other`. A scenario starts its hog the way it would start on a desktop: in a scope of its own inside `app.slice` like a terminal tab does, as a system service of root, or as the other user. Next to it runs a stand-in for a desktop program in `app.slice`. It holds 150 MiB, touches them all the time, wakes up every 10 milliseconds and writes down how late each wake-up came. Every run also records the lowest point of available RAM, for how long tasks waited for memory and whether the OOM killer of the kernel stepped in. The scenarios are in `vmtest/guest/scenario/`, and what can be set for one is written at the top of its file.
+Inside the machine there is zram as large as the RAM with the kernel settings of my desktop, set up by the test itself with `zramctl`, `mkswap` and `swapon`. Only in the two zram scenarios further down sexy-oom has to do that. There is a user `tester` with a running user manager and a second user `other`. A scenario starts its hog the way it would start on a desktop: in a scope of its own inside `app.slice` like a terminal tab does, as a system service of root, or as the other user. Next to it runs a stand-in for a desktop program in `app.slice`. It holds 150 MiB, touches them all the time, wakes up every 10 milliseconds and writes down how late each wake-up came. Every run also records the lowest point of available RAM, for how long tasks waited for memory and whether the OOM killer of the kernel stepped in. The scenarios are in `vmtest/guest/scenario/`, and what can be set for one is written at the top of its file.
 
 I ran all twelve systemd scenarios with 4.0.0 on Fedora 45 and on Arch Linux, and the OpenRC scenario on Alpine 3.25 with OpenRC 0.64.3. Each machine had kernel 7.3.9, 5.77 GiB of usable RAM and 6 cores, so the line is at 590 MiB available and the reserve at 886 MiB. All of them passed, and in none of them the OOM killer of the kernel stepped in. Where two numbers are given, the first one is Fedora and the second one Arch.
 
@@ -426,7 +469,24 @@ I ran all twelve systemd scenarios with 4.0.0 on Fedora 45 and on Arch Linux, an
 | `upgrade`: Ramwache 3.2.0 is installed for the whole machine | sexy-oom refuses to install and names the command. After Ramwache has removed itself with that command, sexy-oom installs, and nothing of Ramwache is left. |
 | `openrc` on Alpine | `install-system` is refused, `install-openrc` sets up the service, the autostart and the soft limit on `sexy-oom.apps`. `run --sudo` and `run --doas` put a program of a user into that group. A hog of the user inside the group: one action, all six, lowest point 1227 MiB, no waiting. With `sexy_oom_scope=system` a hog of root outside the group: one action, all six, lowest point 1221 MiB. `uninstall-openrc` leaves only the settings in `/etc/conf.d` behind, and `install-openrc --system` works too. |
 
-Two more runs are about what went wrong on my desktop with 3.2.0. For both the machine had 8 GiB of RAM and 12 cores, and the hogs ran at full speed in steps of 64 MiB (`VMTEST_MEM=8G VMTEST_CPUS=12 T_RATE=0 T_CHUNK=64`). I ran them with a build of 4.0.0 that still has the old behaviour and with the release.
+With 4.1.0 I ran all of them again on the same three machines, together with the two new scenarios for the zram setup: 13 on Fedora, 13 on Arch and 2 on Alpine. All 28 passed, and again the OOM killer of the kernel never stepped in.
+
+| Scenario | Result |
+| --- | --- |
+| `zram` on Fedora and Arch, five boots of the same machine | 89 checks each, see the list below. |
+| `openrc-zram` on Alpine, three boots | 54 checks. The same as the first three boots below with `install-openrc --zram`, plus zram switched on with `sexy_oom_zram=yes` in `/etc/conf.d` instead of at installation. The hog inside the group on the zram that sexy-oom had set up: one action, all six, lowest point 1240 MiB, no waiting. |
+
+What `zram` does in its five boots:
+
+1. The machine starts without any swap. `install --zram` as a user is refused and names the command for the whole machine. `install-system` without the option sets up no swap and leaves the kernel values alone. With `modprobe zram` blocked, `install-system --zram` refuses with the reason and installs nothing. Then, with zswap switched on by the test, `install-system --zram` sets up `/dev/zram0` with 5.77 GiB, `zstd` and priority 100, sets the four kernel values and switches zswap off. `swapon --show=NAME,LABEL` and `lsblk` show the swap under the name `sexy-oom`, and `status` finds it preferred and with headroom. A restart of the service leaves the swap alone and says so in the log. After the test has taken the swap away and blocked the module, the service still starts and logs the reason. Without the block the next start sets the swap up again. Six hogs from a terminal tab on this zram: one action, all six, lowest point 1204 and 1235 MiB, no waiting.
+2. After a regular restart of the machine the service is active and has set up the swap at boot, with the same values. The shutdown before had no trouble with the swap. `uninstall-system` says that the swap stays until the next restart, and it does.
+3. After that restart there is no swap, the kernel values are the ones of the kernel again and nothing of sexy-oom is left on the disk. Then the test sets up a zram by hand with other values: 2 GiB, another compression method, priority 5, swappiness 150. `install-system --zram` and a restart of the service change none of that and create no second device, and `uninstall-system` says nothing about a swap that is not its own.
+4. The same swap comes up at boot as a swap unit in `swap.target`, the way `zram-generator` does it. The service finds it and leaves it alone.
+5. The same swap comes from a stand-in for `zramswap.service` that takes four seconds. The service waits for it and leaves the swap alone. As a control I took the line that orders sexy-oom after that service out of the unit (`T_UNORDERED=1`): then sexy-oom took the device first and the other service failed, so the line is needed.
+
+In this second pass three things came out differently than in the table above. In `browser` the runaway process grew at about 300 instead of 700 MiB per second, so it was not ended before the line: on Fedora `At 90% RAM` at 585 MiB available, counted with 3.39 GiB, on Arch `Stalling before 90% RAM` at 859 MiB. In `stubborn` the `SIGKILL` came with `Grace period over` instead of `RAM critical`, at a lowest point of 495 and 492 MiB. And the stand-in was up to 42 ms late in the three `nuke` scenarios and up to 163 ms in `stubborn`. The binary of 4.0.0 did the same in `browser` when I ran it again right after, so it is not the version. I assume it is my host, which had 8 GiB in swap by then and was slower at handing memory to the machine. Each of these runs still ended what it should in one action.
+
+Two more runs are about what went wrong on my desktop with 3.2.0. I made them with 4.0.0 only. For both the machine had 8 GiB of RAM and 12 cores, and the hogs ran at full speed in steps of 64 MiB (`VMTEST_MEM=8G VMTEST_CPUS=12 T_RATE=0 T_CHUNK=64`). I ran them with a build of 4.0.0 that still has the old behaviour and with the release.
 
 | Run | Old behaviour | 4.0.0 |
 | --- | --- | --- |
@@ -441,6 +501,15 @@ What these tests do not show:
 - A real desktop. There is no GNOME and no graphics card in the machine, the apps are stand-ins, and it has 6 or 8 GiB of RAM instead of 30.
 - The original script on my desktop with 4.0.0. That run has not happened yet.
 - OpenRC on Gentoo. I tested OpenRC on Alpine only, and systemd only in the versions that Fedora 45 and Arch ship right now.
+- zram from the real packages. `zram-generator` and zram-tools were stand-ins that I wrote, which set up the same swap at the same point of the boot.
+- Other kernels. Every machine ran the kernel of my host, 7.3.9, with pages of 4 KiB. The fallback to swappiness 100 for old kernels never ran, and neither did a kernel without `zstd`.
+- A swap on disk next to the zram, and Fedora with SELinux in enforcing mode. Only the unit tests cover the first, nothing covers the second.
+
+## Changes in 4.1.0
+
+- New option `--zram` for `install-system` and `install-openrc`. On a machine without zram swap the service sets one up before every start: as large as the RAM, `zstd`, priority 100, with the kernel values that fit it. A zram swap that is already active is never touched. Section 3 has the details.
+- `status` names that option when it finds no zram swap.
+- `vmtest/`: a scenario can restart its machine and go on afterwards. Two new scenarios use that, `zram` for systemd and `openrc-zram`.
 
 ## Changes in 4.0.0
 
