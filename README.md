@@ -1,4 +1,4 @@
-# sexy-oom 4.0.0 for Linux
+# sexy-oom for Linux
 
 sexy-oom is a RAM guard for Linux desktops and servers with zram. It is a single Rust program without external crates and replaces tools like earlyoom. Up to version 3.2.0 it was called Ramwache.
 
