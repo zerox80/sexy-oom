@@ -158,6 +158,7 @@ impl Watch {
             group,
             guess: false,
             before: Some(before),
+            earlier: self.settled(now),
         };
         self.strike(k, scope, clock, groups, target, &level)
     }

@@ -3,12 +3,14 @@
 mod act;
 mod early;
 mod engage;
+#[cfg(test)]
+mod tests;
 
 use super::budget::Budget;
-use super::census::{census, totals, Totals};
-use super::limits::{critical, high, GAP_CRITICAL, SNAPSHOT, SNAPSHOTS};
+use super::census::census;
+use super::limits::{critical, high, GAP_CRITICAL, LOOKBACK, SNAPSHOT, SNAPSHOTS};
 use super::scope::Scope;
-use super::snapshot::Snapshot;
+use super::snapshot::{snapshot, Sizes, Snapshot};
 use super::stall::Stall;
 use super::trend::Trend;
 use crate::metrics::Kernel;
@@ -22,7 +24,8 @@ pub struct Watch {
     pub(super) budget: Budget,
     scan_after: Duration,
     snap_after: Duration,
-    history: VecDeque<Totals>,
+    /// The regular look of every 30 s and when it was taken.
+    history: VecDeque<(Duration, Snapshot)>,
     /// The censuses of the last seconds, taken while RAM falls fast towards the line.
     early: VecDeque<(Duration, Snapshot)>,
     /// When the last of them was taken, kept or not.
@@ -89,8 +92,25 @@ impl Watch {
             if self.history.len() == SNAPSHOTS {
                 self.history.pop_front();
             }
-            self.history.push_back(totals(&groups));
+            self.history.push_back((now, snapshot(&groups)));
         }
+    }
+
+    /// The sizes all processes had at the newest regular look that is neither too
+    /// fresh nor too old for a comparison. Right after the start no look is that old
+    /// yet. Then the oldest of the fresh ones has to do.
+    fn settled(&self, now: Duration) -> Option<Sizes> {
+        let age = |then: &Duration| now.saturating_sub(*then);
+        self.history
+            .iter()
+            .rev()
+            .find(|(then, _)| LOOKBACK.contains(&age(then)))
+            .or_else(|| {
+                self.history
+                    .iter()
+                    .find(|(then, _)| age(then) < *LOOKBACK.start())
+            })
+            .map(|(_, look)| look.sizes.clone())
     }
 
     /// The highest pace of the fall in the last seconds. The measuring interval

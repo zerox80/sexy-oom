@@ -10,6 +10,7 @@ const fn demand(need: u64, least: usize) -> Demand<'static> {
         need,
         least,
         before: None,
+        earlier: None,
     }
 }
 
@@ -18,6 +19,7 @@ const fn racing(before: &Sizes, need: u64, least: usize) -> Demand<'_> {
         need,
         least,
         before: Some(before),
+        earlier: None,
     }
 }
 
@@ -69,6 +71,63 @@ fn runaway_tab_spares_the_rest_of_the_browser() {
         (31004, 290_000 * KB),
     ]);
     assert_eq!(pids(&racing(&before, 0, 1), &t, WEB), [31002]);
+}
+
+#[test]
+fn held_back_hog_goes_at_once_too() {
+    let t = Temp::new();
+    let (mut before, mut earlier) = (Sizes::new(), Sizes::new());
+    // The kernel is holding the hog back. In the last moments only some of its
+    // processes got ahead, three of them did not move at all.
+    for i in 0..14 {
+        t.item(36000 + i, "python3", 1_200_000, WORK, 1000, 0);
+        let moved = if i < 3 { 0 } else { 150_000 };
+        before.insert(36000 + i, (1_200_000 - moved) * KB);
+    }
+    // The editor next to them was there half a minute ago, the hog was not.
+    t.item(36050, "editor", 2_000_000, WORK, 1000, 0);
+    before.insert(36050, 2_000_000 * KB);
+    earlier.insert(36050, 1_990_000 * KB);
+    let moments = pids(&racing(&before, 0, 1), &t, WORK);
+    assert_eq!(moments.len(), 11);
+    let demand = Demand {
+        need: 0,
+        least: 1,
+        before: Some(&before),
+        earlier: Some(&earlier),
+    };
+    let all = pids(&demand, &t, WORK);
+    assert_eq!(all.len(), 14);
+    assert!(all.iter().all(|pid| (36000..36014).contains(pid)));
+}
+
+#[test]
+fn growth_of_half_a_minute_ago_does_not_cost_the_rest_of_the_browser() {
+    let t = Temp::new();
+    t.item(37001, "browser", 900_000, WEB, 1000, 100);
+    t.item(37002, "tab", 9_000_000, WEB, 1000, 300);
+    t.item(37003, "tab", 4_000_000, WEB, 1000, 300);
+    t.item(37004, "tab", 400_000, WEB, 1000, 300);
+    let before = Sizes::from([
+        (37001, 900_000 * KB),
+        (37002, 8_000_000 * KB),
+        (37003, 4_000_000 * KB),
+        (37004, 400_000 * KB),
+    ]);
+    // Since the last regular look one tab ran away, one loaded a page and one was
+    // opened. Neither of the two comes close to a quarter of the runaway one.
+    let earlier = Sizes::from([
+        (37001, 900_000 * KB),
+        (37002, 2_000_000 * KB),
+        (37003, 3_500_000 * KB),
+    ]);
+    let demand = Demand {
+        need: 0,
+        least: 1,
+        before: Some(&before),
+        earlier: Some(&earlier),
+    };
+    assert_eq!(pids(&demand, &t, WEB), [37002]);
 }
 
 #[test]

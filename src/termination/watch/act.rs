@@ -34,6 +34,8 @@ pub(super) struct Target {
     /// The group is growing at this moment and filling RAM this fast. These are
     /// the sizes its processes had a moment ago.
     pub(super) before: Option<Sizes>,
+    /// For such a group also the sizes from the last regular look.
+    pub(super) earlier: Option<Sizes>,
 }
 
 /// From this much growth within `ms` milliseconds a group counts as the cause of
@@ -51,6 +53,7 @@ impl Watch {
                 need: 0,
                 least: 1,
                 before: None,
+                earlier: None,
             };
         }
         let least = match &self.streak {
@@ -76,10 +79,15 @@ impl Watch {
                 .saturating_add(margin(level.total))
                 .saturating_add(level.fall.saturating_mul(ahead))
         };
+        // Where the kernel is holding processes back, and at the line, the last
+        // regular look counts too. Before the line and without a stall the last
+        // moments show every process of a hog, and nobody else is at risk.
+        let wide = target.before.is_some() && (level.stalled || level.high);
         Demand {
             need,
             least,
             before: target.before.as_ref(),
+            earlier: target.earlier.as_ref().filter(|_| wide),
         }
     }
 

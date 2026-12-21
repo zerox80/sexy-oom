@@ -13,9 +13,12 @@ pub(super) struct Demand<'a> {
     /// Set when the group is filling RAM very fast right now: the sizes its processes
     /// had a moment ago. The comparison shows which of them are growing.
     pub(super) before: Option<&'a Sizes>,
+    /// For such a group also the sizes from the last regular look, up to a minute
+    /// ago. A process the kernel has been holding back shows its growth only there.
+    pub(super) earlier: Option<&'a Sizes>,
 }
 
-/// How much a process has grown since a moment ago. A new one counts in full.
+/// How much a process has grown since then. A new one counts in full.
 fn growth(entry: &Entry, before: Option<&Sizes>) -> u64 {
     before.map_or(0, |sizes| {
         let old = sizes.get(&entry.pid).copied().unwrap_or(0);
@@ -23,29 +26,38 @@ fn growth(entry: &Entry, before: Option<&Sizes>) -> u64 {
     })
 }
 
+/// From this much growth since then a process is growing too: at least a quarter
+/// as much as the strongest one.
+fn peer(group: &Group, before: Option<&Sizes>) -> u64 {
+    let top = group.picks.iter().map(|entry| growth(entry, before));
+    (top.max().unwrap_or(0) / 4).max(1)
+}
+
 /// If the group is filling RAM very fast right now, all of its processes that are
-/// growing at this moment are hit: a hog made of many processes only stops once all
-/// of them are gone. What is merely large next to them, like the rest of a browser,
-/// stays. Otherwise, and beyond that, the processes with the highest score first,
-/// as many as it takes to cover the need.
+/// growing are hit: a hog made of many processes only stops once all of them are
+/// gone. A process counts as growing if it has grown in the last moments or since
+/// the last regular look. What is merely large next to them, like the rest of a
+/// browser, stays. Otherwise, and beyond that, the processes with the highest score
+/// first, as many as it takes to cover the need.
 pub(super) fn choose<'a>(group: &'a Group, demand: &Demand<'_>) -> Vec<&'a Entry> {
-    let mut picks: Vec<(&Entry, u64)> = group
+    let (now, since) = (peer(group, demand.before), peer(group, demand.earlier));
+    let growing = |entry: &Entry| {
+        growth(entry, demand.before) >= now || growth(entry, demand.earlier) >= since
+    };
+    let mut picks: Vec<(&Entry, bool)> = group
         .picks
         .iter()
-        .map(|entry| (entry, growth(entry, demand.before)))
+        .map(|entry| (entry, growing(entry)))
         .collect();
-    // Whoever grows at least a quarter as much as the strongest one is growing too.
-    let top = picks.iter().map(|(_, grown)| *grown).max().unwrap_or(0);
-    let peer = (top / 4).max(1);
-    picks.sort_by_key(|(entry, grown)| (*grown < peer, Reverse(entry.score), entry.pid));
+    picks.sort_by_key(|(entry, grows)| (!*grows, Reverse(entry.score), entry.pid));
     let least = demand.least.max(1);
     let mut chosen = Vec::new();
     let mut covered = 0u64;
-    for (entry, grown) in picks {
+    for (entry, grows) in picks {
         if chosen.len() >= MAX_VICTIMS {
             break;
         }
-        if grown >= peer || chosen.len() < least || covered < demand.need {
+        if grows || chosen.len() < least || covered < demand.need {
             chosen.push(entry);
             covered = covered.saturating_add(entry.mem);
         }

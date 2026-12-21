@@ -78,6 +78,7 @@ impl Watch {
                     group,
                     guess: false,
                     before,
+                    earlier: self.settled(now),
                 })
             }
             Verdict::Largest(group) if self.budget.may_guess(now) => {
@@ -85,6 +86,7 @@ impl Watch {
                     group,
                     guess: true,
                     before: None,
+                    earlier: None,
                 })
             }
             Verdict::Largest(_) => (
@@ -113,7 +115,12 @@ impl Watch {
     ) -> Result<bool> {
         let now = clock.elapsed();
         let mut groups = census(&k.proc, scope, total)?;
-        let mut verdict = decide(&groups, self.history.front(), total, urgent);
+        let mut verdict = decide(
+            &groups,
+            self.history.front().map(|(_, look)| &look.groups),
+            total,
+            urgent,
+        );
         // Measure again after counting: only the state of this moment decides.
         let (total, available) = ram(&read(&k.proc.join("meminfo"))?)?;
         if !high(total, available, self.kill_at) {

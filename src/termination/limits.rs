@@ -40,6 +40,13 @@ pub(super) const EARLY_EVERY: Duration = Duration::from_millis(500);
 pub(super) const EARLY_SPAN: std::ops::RangeInclusive<Duration> =
     Duration::from_millis(80)..=Duration::from_secs(3);
 
+/// The regular look every 30 s keeps the size of every process too. It may be this
+/// old to show which processes of a racing group have grown: a hog the kernel is
+/// holding back grows in jerks, and the last moments alone miss some of its
+/// processes.
+pub(super) const LOOKBACK: std::ops::RangeInclusive<Duration> =
+    Duration::from_secs(5)..=Duration::from_secs(60);
+
 /// If there is no such census, a second one is taken after this pause. If it is
 /// only too fresh, after the rest up to the minimum age.
 pub(super) const PROBE_MS: u64 = 150;
