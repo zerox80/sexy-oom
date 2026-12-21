@@ -1,5 +1,6 @@
 //! Runtime: the services and everything they touch on the running system.
 
+mod detach;
 mod group;
 mod guard;
 mod mode;

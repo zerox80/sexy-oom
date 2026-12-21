@@ -1,5 +1,6 @@
 //! Calls to systemd: user instance, system instance and on behalf of logged-in users.
 
+use super::detach::detach;
 use crate::{err, Result};
 use std::fs;
 use std::os::unix::fs::MetadataExt;
@@ -78,22 +79,33 @@ pub fn sessions() -> Vec<(u32, u32)> {
     list
 }
 
-/// systemctl --user on behalf of a logged-in user, root only. The call runs with
-/// that user's rights, waits at most 15 seconds and may fail.
-pub fn ctl_as(uid: u32, gid: u32, args: &[&str]) -> bool {
+/// A program that root starts with the rights of another user. From its start on it
+/// belongs to that user, who can attach to it with a debugger. That is why it must not
+/// keep anything of root: with the terminal the user could type commands into the shell
+/// of root, and through the working directory reach files behind a closed directory.
+pub(super) fn as_user(program: &str, uid: u32, gid: u32) -> Command {
     let dir = format!("/run/user/{uid}");
-    let child = Command::new("/usr/bin/systemctl")
-        .args(["--user", "--no-pager", "--no-ask-password"])
-        .args(args)
-        .env_clear()
+    let mut cmd = Command::new(program);
+    cmd.env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("XDG_RUNTIME_DIR", &dir)
         .env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={dir}/bus"))
         .uid(uid)
         .gid(gid)
+        .current_dir("/")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    detach(&mut cmd);
+    cmd
+}
+
+/// systemctl --user on behalf of a logged-in user, root only. The call runs with
+/// that user's rights, waits at most 15 seconds and may fail.
+pub fn ctl_as(uid: u32, gid: u32, args: &[&str]) -> bool {
+    let child = as_user("/usr/bin/systemctl", uid, gid)
+        .args(["--user", "--no-pager", "--no-ask-password"])
+        .args(args)
         .spawn();
     let Ok(mut child) = child else {
         return false;
