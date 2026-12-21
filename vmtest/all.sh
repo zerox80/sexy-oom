@@ -10,13 +10,9 @@ if [ $# -eq 0 ] && [ "$distro" = alpine ]; then
     # Alpine is the OpenRC machine. The other scenarios need systemd.
     set -- openrc openrc-zram openrc-shared
 fi
-[ $# -gt 0 ] || set -- install zram nuke-tab nuke-root nuke-other stubborn browser shared slow-leak loader protected user-only handover upgrade
+[ $# -gt 0 ] || set -- install zram nuke-tab nuke-root nuke-other stubborn browser shared slow-leak loader protected user-only handover
 failed=0
 for scenario in "$@"; do
-    if [ "$scenario" = upgrade ] && [ -z "${VMTEST_OLD:-}" ]; then
-        echo "skip  $scenario (needs a Ramwache binary in VMTEST_OLD)"
-        continue
-    fi
     if out=$("$here/run.sh" "$distro" "$scenario" 2>&1); then
         echo "PASS  $scenario"
     else

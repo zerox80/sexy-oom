@@ -2,7 +2,6 @@
 
 use super::checks::root_with_systemd;
 use super::files::{create_file, create_text};
-use super::predecessor;
 use super::units::{
     system_unit, systemd_unit, GLOBAL_UNIT, MARKER, SERVICE, SYSTEM_BIN, SYSTEM_UNIT,
 };
@@ -19,7 +18,6 @@ use std::{fs, io};
 pub fn install_system(reserve: u8, kill_at: u8, zram: bool) -> Result<()> {
     root_with_systemd("install-system")?;
     termination::check_support()?;
-    predecessor::refuse()?;
     let files = [SYSTEM_BIN, SYSTEM_UNIT, GLOBAL_UNIT].map(Path::new);
     for p in files {
         if p.symlink_metadata().is_ok() {

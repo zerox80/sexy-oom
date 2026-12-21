@@ -65,8 +65,8 @@ fn budget_gap_and_cap() {
 
 #[test]
 fn known_culprit_is_never_capped() {
-    // This is exactly where 3.0.0 failed: after eight signals to a hog made of many
-    // processes it was over, and RAM filled up.
+    // A hog made of many processes takes more than eight signals. With a cap on those
+    // it would be over after eight, and RAM would fill up.
     let mut b = Budget::default();
     for i in 0..100 {
         let now = Duration::from_millis(i * 500);

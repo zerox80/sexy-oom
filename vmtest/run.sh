@@ -2,7 +2,7 @@
 # Boots a test machine with its own memory and runs scenarios in it as real root.
 # Usage: vmtest/run.sh fedora|arch|alpine SCENARIO...
 # Settings: VMTEST_MEM (6G), VMTEST_CPUS (6), VMTEST_TIMEOUT (600 seconds),
-#           VMTEST_BINARY (static build of sexy-oom), VMTEST_OLD (a Ramwache binary).
+#           VMTEST_BINARY (static build of sexy-oom).
 set -euo pipefail
 distro=${1:?fedora, arch or alpine}
 shift
@@ -23,7 +23,6 @@ run=$(mktemp -d "$work/run.XXXXXX")
 mkdir "$run/payload"
 cp -r "$here/guest/." "$run/payload/"
 cp "$binary" "$run/payload/sexy-oom"
-[ -z "${VMTEST_OLD:-}" ] || cp "$VMTEST_OLD" "$run/payload/ramwache"
 printf '%s\n' "$@" > "$run/payload/scenarios"
 # Settings for the scenarios: every variable that starts with T_ arrives without the prefix.
 env | sed -n 's/^T_\([A-Z_]*=.*\)/export \1/p' > "$run/payload/settings"

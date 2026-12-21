@@ -1,7 +1,6 @@
 //! Checks before an installation.
 
 use super::files::Paths;
-use super::predecessor;
 use super::units::SERVICE;
 use crate::control::{ctl, uid, Mode};
 use crate::metrics::Kernel;
@@ -11,7 +10,6 @@ use std::path::Path;
 
 pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
     crate::termination::check_support()?;
-    predecessor::refuse()?;
     for p in paths.files() {
         if p.symlink_metadata().is_ok() {
             return err(format!(

@@ -1,7 +1,6 @@
 //! Tests for the service files and the `OpenRC` script.
 
 use super::checks::says_yes;
-use super::predecessor::trace;
 use super::units::{system_unit, systemd_unit, SYSTEM_BIN, USER_PROGRAM};
 use super::user::rc_unit;
 use crate::control;
@@ -230,24 +229,4 @@ fn openrc_missing_memory_controller() {
     let t = Temp::new();
     t.put("sys/fs/cgroup/cgroup.controllers", "pids");
     assert!(control::group(&t.kernel(), Mode::OpenRc).is_err());
-}
-
-#[test]
-fn an_installation_under_the_old_name_is_found() {
-    let t = Temp::new();
-    let home = t.0.join("home");
-    let config = home.join(".config");
-    assert!(trace(&t.0, Some(&home), Some(&config)).is_none());
-    t.put("home/.local/bin/ramwache", "");
-    let (path, remove) = trace(&t.0, Some(&home), Some(&config)).unwrap();
-    assert!(path.ends_with(".local/bin/ramwache"));
-    assert_eq!(remove, "~/.local/bin/ramwache uninstall");
-    // The installation for the whole machine comes first: it needs sudo to remove.
-    t.put("etc/systemd/user/ramwache.service", "");
-    let (_, remove) = trace(&t.0, Some(&home), Some(&config)).unwrap();
-    assert_eq!(remove, "sudo /usr/local/bin/ramwache uninstall-system");
-    let rc = Temp::new();
-    rc.put("etc/init.d/ramwache", "");
-    let (_, remove) = trace(&rc.0, None, None).unwrap();
-    assert_eq!(remove, "sudo /usr/local/bin/ramwache uninstall-openrc");
 }

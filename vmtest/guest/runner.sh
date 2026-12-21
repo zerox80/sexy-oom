@@ -3,7 +3,6 @@
 # machine. What is needed to go on after that is kept on the disk of the machine.
 cd /vmtest || exit 1
 chmod 755 /vmtest /vmtest/sexy-oom
-[ -f /vmtest/ramwache ] && chmod 755 /vmtest/ramwache
 state=/var/lib/vmtest
 mkdir -p "$state"
 rm -f "$state/restarting"
