@@ -150,6 +150,13 @@ tab() {
         ${TAB_LIMIT:+-p MemoryHigh=${TAB_LIMIT}M} --unit="vte-spawn-$name" "$@" > /dev/null 2>&1 &
 }
 
+# preview_mib GROUP: how large the preview says that group is, in MiB.
+preview_mib() {
+    "$INSTALLED" preview | awk -v name="$1" \
+        '$NF == name { print int($2 == "GiB" ? $1 * 1024 : $2 == "MiB" ? $1 : $1 / 1024); found = 1 }
+         END { if (!found) print 0 }'
+}
+
 oom_kills() { awk '$1 == "oom_kill" { print $2 }' /proc/vmstat; }
 
 # Give page cache to the app group of tester: a file of that many MiB, read from inside it.
