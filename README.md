@@ -1,10 +1,10 @@
-# Ramwache 3.2.0 for Linux
+# sexy-oom 4.0.0 for Linux
 
-Ramwache is a RAM guard for Linux desktops and servers with zram. It is a single Rust program without external crates and replaces tools like earlyoom.
+sexy-oom is a RAM guard for Linux desktops and servers with zram. It is a single Rust program without external crates and replaces tools like earlyoom. Up to version 3.2.0 it was called Ramwache.
 
-**From 90% RAM in use, Ramwache automatically ends processes from the group that caused the shortage: as many as needed. If a group is filling RAM very fast, all of its processes that are growing are ended in one action, and that already up to one second before the line or as soon as the machine starts to stall. With the installation for the whole machine this applies to all users and to root. Unsaved data can be lost.** The installation starts the service right away, even if 90% are already reached. Save your work first. With 16 GiB of usable RAM the threshold means 1.6 GiB or less of available RAM. The line can be moved at installation with `--kill-at`.
+**From 90% RAM in use, sexy-oom automatically ends processes from the group that caused the shortage: as many as needed. If a group is filling RAM very fast, all of its processes that are growing are ended in one action, and that already up to one second before the line or as soon as the machine starts to stall. With the installation for the whole machine this applies to all users and to root. Unsaved data can be lost.** The installation starts the service right away, even if 90% are already reached. Save your work first. With 16 GiB of usable RAM the threshold means 1.6 GiB or less of available RAM. The line can be moved at installation with `--kill-at`.
 
-Under systemd Ramwache consists of two parts that work together:
+Under systemd sexy-oom consists of two parts that work together:
 
 | Part | Runs as | Job |
 | --- | --- | --- |
@@ -15,35 +15,36 @@ As long as the system service is running, the user service ends nothing itself. 
 
 ## What happens at the kill line
 
-1. Ramwache checks the actual values in `/proc/meminfo`. As soon as `MemAvailable × 10 ≤ MemTotal` holds, so 90% are in use, it counts all processes. Exactly 90% already counts. Nothing is rounded before the comparison. Free zram and low stall times do not prevent the action.
+1. sexy-oom checks the actual values in `/proc/meminfo`. As soon as `MemAvailable × 10 ≤ MemTotal` holds, so 90% are in use, it counts all processes. Exactly 90% already counts. Nothing is rounded before the comparison. Free zram and low stall times do not prevent the action.
 2. Counting is done per cgroup. On the desktop that is usually exactly one app or one terminal tab, otherwise a system service, a container or a VM. The memory of a process is `RssAnon + RssShmem + VmSwap`. Mapped files do not count, pages swapped out to zram do. That way a memory hog stays the largest one even if the kernel has already swapped most of it out.
-3. First Ramwache looks for the group that has grown the most in the last three minutes or so, by at least 2% of RAM or 64 MiB. It caused the shortage. If nothing grows noticeably, it takes the largest group with processes it may end.
+3. First sexy-oom looks for the group that has grown the most in the last three minutes or so, by at least 2% of RAM or 64 MiB. It caused the shortage. If nothing grows noticeably, it takes the largest group with processes it may end.
 4. If RAM is falling so fast that what is left will not last two more seconds, or if half of the reserve is already gone, what decides first is which group is growing at this very moment. For that the service already counts all groups every half second while RAM is falling fast towards the line, keeps the censuses of the last three seconds and compares with the newest one at the line. If there is none, it counts twice, 150 milliseconds apart. If no group is growing noticeably right now, the result of step 3 stands.
 5. Within the chosen group the order follows the highest score from memory and `oom_score_adj`, the way the kernel calculates it too. A browser thereby ranks its tabs before its main process by itself. The minimum size is the smaller of 32 MiB and 1% of RAM. How many processes are hit:
    - If no culprit can be made out and it is just the largest group, exactly one.
    - With a culprit, as many as it takes to cover the shortfall to the line, 1% of RAM and the growth of the next three seconds, or of the next five if RAM is falling fast.
    - If the group is growing at this moment and filling RAM that fast, all of its processes that have grown since the oldest census kept, as long as they grew at least a quarter as much as the fastest one. A new process counts in full. A hog made of many processes is gone in one action that way. In a browser with one runaway tab the rest stays. Beyond that only what is still missing to get back below the line plus 1% of RAM.
+   - At the line and in a stall the same comparison is also made with the last regular census, the one the service takes every 30 seconds anyway, as long as that one is between 5 and 60 seconds old. A hog that the kernel is holding back grows in jerks, and the last moments alone miss some of its processes. In the first seconds after the start of the service there is no census that old yet, then its first one counts.
    - If the same group is back at the line within 30 seconds, the minimum number doubles. No action hits more than 128 processes.
-6. Before the first signal Ramwache checks RAM and the processes again. It sends `SIGTERM` to all chosen processes and then looks 40 times per second. After two seconds `SIGKILL` follows for everything that is still running, if the line is still reached. If available RAM falls to half of the reserve before that, so 5% with the default line, `SIGKILL` comes at once. To protect against reused process IDs both signals refer to the same opened process directory.
-7. After a `SIGKILL` Ramwache asks the kernel to free the memory of the process right away (`process_mrelease`, Linux 5.15 or newer). On older kernels that step is skipped without harm.
-8. After an action the service measures again. At least three seconds pass between two actions, half a second at half of the reserve. For a recognized culprit there is no further limit. Only if none can be made out, there are at most eight actions within a sliding window of 60 seconds. After that Ramwache waits and says so in the log and on the desktop.
+6. Before the first signal sexy-oom checks RAM and the processes again. It sends `SIGTERM` to all chosen processes and then looks 40 times per second. After two seconds `SIGKILL` follows for everything that is still running, if the line is still reached. If available RAM falls to half of the reserve before that, so 5% with the default line, `SIGKILL` comes at once. To protect against reused process IDs both signals refer to the same opened process directory.
+7. After a `SIGKILL` sexy-oom asks the kernel to free the memory of the process right away (`process_mrelease`, Linux 5.15 or newer). On older kernels that step is skipped without harm.
+8. After an action the service measures again. At least three seconds pass between two actions, half a second at half of the reserve. For a recognized culprit there is no further limit. Only if none can be made out, there are at most eight actions within a sliding window of 60 seconds. After that sexy-oom waits and says so in the log and on the desktop.
 
 ## What happens before the kill line
 
-At the line it can be too late for a smooth desktop. Once free memory is used up, the kernel has to free pages for every allocation. A hog that takes several GiB per second outruns that, and everything that needs memory waits. On my machine this starts at around 7 GiB of available RAM, long before the line at 3 GiB, and it is where the lag in a load test comes from. That is why Ramwache does not wait for the line when it is sure about the culprit.
+At the line it can be too late for a smooth desktop. Once free memory is used up, the kernel has to free pages for every allocation. A hog that takes several GiB per second outruns that, and everything that needs memory waits. On my machine this starts at around 7 GiB of available RAM, long before the line at 3 GiB, and it is where the lag in a load test comes from. That is why sexy-oom does not wait for the line when it is sure about the culprit.
 
-While RAM has been falling by at least 1% per second and the line is at most three seconds away at the highest pace of the last three seconds, Ramwache keeps a close watch: it measures at least ten times per second and counts all groups every half second.
+While RAM has been falling by at least 1% per second and the line is at most three seconds away at the highest pace of the last three seconds, sexy-oom keeps a close watch: it measures at least ten times per second and counts all groups every half second.
 
 It acts before the line in two cases. In both the fall has to be very fast: at that pace the reserve below the line would not last the two seconds of the grace period. With the default line that is 5% of RAM per second, so 1.54 GiB per second on a machine with 30.84 GiB.
 
 | Case | Condition |
 | --- | --- |
 | Racing | At the pace of this very moment the line is less than one second away. |
-| Stalling | RAM was falling that fast within the last three seconds, at that pace the line is at most three seconds away, and tasks had to wait for memory for at least half of the last moments. Ramwache reads that from the `some` line in `/proc/pressure/memory` over 150 milliseconds or a bit more. |
+| Stalling | RAM was falling that fast within the last three seconds, at that pace the line is at most three seconds away, and tasks had to wait for memory for at least half of the last moments. sexy-oom reads that from the `some` line in `/proc/pressure/memory` over 150 milliseconds or a bit more. |
 
-On top of that, the comparison of two censuses at least 80 milliseconds apart has to name the culprit: a group that is growing right now, by at least a quarter of the current fall and at least 32 MiB, and that Ramwache may end. In a stall the same group also has to stand for at least a quarter of the fall since the oldest census kept, so that it does not hit something that merely grows a little while the machine is busy. There is no guess before the line. If nothing is growing, or the growing group is protected, Ramwache waits for the line.
+On top of that, the comparison of two censuses at least 80 milliseconds apart has to name the culprit: a group that is growing right now, by at least a quarter of the current fall and at least 32 MiB, and that sexy-oom may end. In a stall the same group also has to stand for at least a quarter of the fall since the oldest census kept, so that it does not hit something that merely grows a little while the machine is busy. There is no guess before the line. If nothing is growing, or the growing group is protected, sexy-oom waits for the line.
 
-Then all processes of that group that have grown since the oldest census are ended, the same way as in step 5 above. Between two actions before the line at least three seconds pass. They never delay an action at the line.
+Then all processes of that group that have grown since the oldest census are ended, the same way as in step 5 above. In a stall the last regular census counts too. Between two actions before the line at least three seconds pass. They never delay an action at the line.
 
 The price: a program that allocates very fast and would have stopped by itself above the line is ended anyway. When racing, that concerns programs that would have stopped within one second of the line. In a stall it can be up to three seconds, but only while the machine is in fact stalling because of that program. Without PSI in the kernel the second case never applies.
 
@@ -53,7 +54,7 @@ In the log the three kinds of action start with `At 90% RAM`, `Just before 90% R
 
 The system service counts every group of the machine. Within the session of a user only that user's apps count: all scopes except the login session itself, `app-*.service` and everything in `background.slice`. The desktop and the services of the session are left out.
 
-The user service alone only sees the processes of its own user, by the same rule. With `--only-run` it is just the group `ramwache.slice`. Under OpenRC the group created for it applies, for user IDs from 1000 except 65534, and with `--system` the whole machine.
+The user service alone only sees the processes of its own user, by the same rule. With `--only-run` it is just the group `sexyoom.slice`. Under OpenRC the group created for it applies, for user IDs from 1000 except 65534, and with `--system` the whole machine.
 
 Never ended are PID 1, the guard itself, processes with changing user IDs, processes with a negative `oom_score_adj` and known desktop, audio, terminal, login and system programs like `gnome-shell`, `pipewire`, `sshd`, `systemd-*`, `dbus-*`, `NetworkManager` or `dockerd`. The list of names in `src/termination/protect.rs` cannot know every setup. The main program of an app may close windows and child processes when it ends.
 
@@ -63,12 +64,12 @@ The system service cannot end everything either: protected programs stay, and me
 
 So that no uninvolved program has to pay for that:
 
-- If the group that has grown the most cannot be ended, or mostly cannot, Ramwache ends nothing. That also holds at half of the reserve.
-- If nothing grows noticeably, but one group holds more memory that cannot be ended than the largest group that can be ended holds in total, Ramwache waits until half of the reserve. Only then it ends one process from the largest group that can be ended, as a last resort.
+- If the group that has grown the most cannot be ended, or mostly cannot, sexy-oom ends nothing. That also holds at half of the reserve.
+- If nothing grows noticeably, but one group holds more memory that cannot be ended than the largest group that can be ended holds in total, sexy-oom waits until half of the reserve. Only then it ends one process from the largest group that can be ended, as a last resort.
 
-In both cases there is a line in the log and a desktop notice with the name of the consumer, once per shortage. The notice goes through `busctl` and the session bus. The system service stores its notices in `/run/ramwache/notice`, the user services show them. Under OpenRC there is only the log.
+In both cases there is a line in the log and a desktop notice with the name of the consumer, once per shortage. The notice goes through `busctl` and the session bus. The system service stores its notices in `/run/sexy-oom/notice`, the user services show them. Under OpenRC there is only the log file `/var/log/sexy-oom.log`.
 
-**Important:** Ramwache is meant to be the only guard. `systemd-oomd`, earlyoom and the kernel can act independently of it. If earlyoom runs next to it with an earlier threshold, earlyoom always acts first and picks by its own rules. The reserve is a target. A freeze cannot be ruled out.
+**Important:** sexy-oom is meant to be the only guard. `systemd-oomd`, earlyoom and the kernel can act independently of it. If earlyoom runs next to it with an earlier threshold, earlyoom always acts first and picks by its own rules. The reserve is a target. A freeze cannot be ruled out.
 
 ## 1. Try it
 
@@ -79,37 +80,49 @@ cargo build --release --locked
 ```
 
 ```bash
-cp target/release/ramwache .
+cp target/release/sexy-oom .
 ```
 
-The release archive already contains `ramwache` as a statically linked file for Linux on x86-64. With it you need neither Rust nor anything else to run it. The commands below use `./ramwache` in both cases.
+The release archive already contains `sexy-oom` as a statically linked file for Linux on x86-64. With it you need neither Rust nor anything else to run it. The commands below use `./sexy-oom` in both cases.
 
 ```bash
-./ramwache status
-```
-
-```bash
-./ramwache demo
+./sexy-oom status
 ```
 
 ```bash
-./ramwache preview
+./sexy-oom demo
 ```
 
-None of the three sends a signal. Before the installation the message "not set up" is normal. The simulation creates no artificial memory load. `preview` shows the largest groups, how much of each can be ended and which process would be hit now. If the system service is running, it shows that service's view of the whole machine. Without root this is an estimate, because the program path of other users' processes cannot be read from there. `sudo ramwache preview` is exact. The preview has no history, so it knows no growth.
+```bash
+./sexy-oom preview
+```
+
+None of the three sends a signal. Before the installation the message "not set up" is normal. The simulation creates no artificial memory load. `preview` shows the largest groups, how much of each can be ended and which process would be hit now. If the system service is running, it shows that service's view of the whole machine. Without root this is an estimate, because the program path of other users' processes cannot be read from there. `sudo sexy-oom preview` is exact. The preview has no history, so it knows no growth.
 
 The service needs cgroup v2 with the memory controller under `/sys/fs/cgroup` and the Linux call `pidfd_send_signal` (Linux 5.1 or newer). The installation checks both.
 
-If an older Ramwache is installed, remove it first, with `~/.local/bin/ramwache uninstall` under systemd or `sudo /usr/local/bin/ramwache uninstall-openrc` under OpenRC. An existing installation is not overwritten. Versions before 3.0 do not know the system service and would end processes a second time next to it. From an installation for the whole machine you switch with `sudo /usr/local/bin/ramwache uninstall-system` and then `sudo ./ramwache install-system`.
+An existing installation is not overwritten. To update, remove it with the installed program and install the new one, for the whole machine with `sudo /usr/local/bin/sexy-oom uninstall-system` and then `sudo ./sexy-oom install-system`.
+
+### Coming from Ramwache
+
+Up to 3.2.0 the program, its services and its paths were called `ramwache`. Two guards must not run next to each other, so sexy-oom refuses to install as long as it finds one of those and names the command that removes it:
+
+| Old installation | Remove it with |
+| --- | --- |
+| systemd, whole machine | `sudo /usr/local/bin/ramwache uninstall-system` |
+| systemd, just your own user | `~/.local/bin/ramwache uninstall` |
+| OpenRC | `sudo /usr/local/bin/ramwache uninstall-openrc` |
+
+After that install sexy-oom as described below. Settings in `/etc/conf.d/ramwache` are not carried over: the file is now `/etc/conf.d/sexy-oom` and the variables start with `sexy_oom_`. The group for `--only-run` is called `sexyoom.slice`, without the hyphen, because systemd reads a hyphen in a slice name as a level of nesting.
 
 ## 2. Choose the right service
 
 | System | Installation in the project folder | What is covered? |
 | --- | --- | --- |
-| systemd, whole machine | `sudo ./ramwache install-system` | All processes of all users and of root. A soft limit for the apps of every user. |
-| systemd, just me | `./ramwache install` | Your programs and user services in `app.slice` |
-| OpenRC | `sudo ./ramwache install-openrc` | Only programs started with `ramwache run`, in `ramwache.apps` |
-| OpenRC, whole machine | `sudo ./ramwache install-openrc --system` | Soft limit as above, ending applies to all processes |
+| systemd, whole machine | `sudo ./sexy-oom install-system` | All processes of all users and of root. A soft limit for the apps of every user. |
+| systemd, just me | `./sexy-oom install` | Your programs and user services in `app.slice` |
+| OpenRC | `sudo ./sexy-oom install-openrc` | Only programs started with `sexy-oom run`, in `sexy-oom.apps` |
+| OpenRC, whole machine | `sudo ./sexy-oom install-openrc --system` | Soft limit as above, ending applies to all processes |
 
 All installations know two options.
 
@@ -125,24 +138,24 @@ The reserve has to be above the kill line, so at least 11 with `--kill-at 90`. O
 This requires systemd 247 or newer.
 
 ```bash
-sudo ./ramwache install-system
+sudo ./sexy-oom install-system
 ```
 
 ```bash
-ramwache status
+sexy-oom status
 ```
 
 ```bash
-sudo ramwache preview
+sudo sexy-oom preview
 ```
 
 The installation creates three files and starts everything right away:
 
 | File | Purpose |
 | --- | --- |
-| `/usr/local/bin/ramwache` | the program |
-| `/etc/systemd/system/ramwache.service` | the system service, starts at boot |
-| `/etc/systemd/user/ramwache.service` | the user service for everybody, starts at every login |
+| `/usr/local/bin/sexy-oom` | the program |
+| `/etc/systemd/system/sexy-oom.service` | the system service, starts at boot |
+| `/etc/systemd/user/sexy-oom.service` | the user service for everybody, starts at every login |
 
 Whoever is logged in at that moment gets the user service right away. System accounts like the login screen and root get none, the system service is enough for them. If the start fails, the installation takes everything back.
 
@@ -155,48 +168,48 @@ User       active | soft limit and desktop notices
 
 | Task | Command |
 | --- | --- |
-| Log of the system service | `journalctl -u ramwache -n 30` |
-| Log of the user service | `journalctl --user -u ramwache -n 30` |
-| Pause the system service | `sudo systemctl stop ramwache` |
-| Pause the user service | `systemctl --user stop ramwache` |
-| Remove | `sudo /usr/local/bin/ramwache uninstall-system` |
+| Log of the system service | `journalctl -u sexy-oom -n 30` |
+| Log of the user service | `journalctl --user -u sexy-oom -n 30` |
+| Pause the system service | `sudo systemctl stop sexy-oom` |
+| Pause the user service | `systemctl --user stop sexy-oom` |
+| Remove | `sudo /usr/local/bin/sexy-oom uninstall-system` |
 
 If you pause only the system service, the user services take over the ending for their own apps. To change the line you remove the installation and set it up again with the new options. Removing stops running user services and takes their soft limits back.
 
-The system service keeps its runtime data readable for everybody under `/run/ramwache`. That is how the user services see that it is running. It runs with `OOMScoreAdjust=-900` and a higher priority, so that under pressure it is the last one in line.
+The system service keeps its runtime data readable for everybody under `/run/sexy-oom`. That is how the user services see that it is running. It runs with `OOMScoreAdjust=-900` and a higher priority, so that under pressure it is the last one in line.
 
 ### systemd, just your own user
 
 This requires systemd 247 or newer, an active user manager and a memory controller delegated to the session. Start the installation without sudo in a terminal of your session.
 
 ```bash
-./ramwache install
+./sexy-oom install
 ```
 
 ```bash
-~/.local/bin/ramwache status
+~/.local/bin/sexy-oom status
 ```
 
 ```bash
 systemctl --user status app.slice
 ```
 
-The service starts right away and at login. The last command shows which apps your desktop actually puts into that group. The soft limit applies to these apps together. Terminals and editors can be among them. The session and the guard run in `session.slice` and stay outside. **In this form Ramwache only ends your own apps.** A build through `sudo`, a container of root or another user are not touched, that is what the system service is for.
+The service starts right away and at login. The last command shows which apps your desktop actually puts into that group. The soft limit applies to these apps together. Terminals and editors can be among them. The session and the guard run in `session.slice` and stay outside. **In this form sexy-oom only ends your own apps.** A build through `sudo`, a container of root or another user are not touched, that is what the system service is for.
 
-If you only want to control certain programs, choose `./ramwache install --only-run` instead. That also makes sense if the app group already has a limit of its own. The following test shows the change of group.
+If you only want to control certain programs, choose `./sexy-oom install --only-run` instead. That also makes sense if the app group already has a limit of its own. The following test shows the change of group.
 
 ```bash
-~/.local/bin/ramwache run -- cat /proc/self/cgroup
+~/.local/bin/sexy-oom run -- cat /proc/self/cgroup
 ```
 
-With `--only-run` the output should contain `ramwache.slice`, otherwise `app.slice`. After that replace `cat /proc/self/cgroup` with your program. `run` uses `systemd-run`. For arguments with a dollar sign it needs systemd 254 or newer.
+With `--only-run` the output should contain `sexyoom.slice`, otherwise `app.slice`. After that replace `cat /proc/self/cgroup` with your program. `run` uses `systemd-run`. For arguments with a dollar sign it needs systemd 254 or newer.
 
 | Task | Command |
 | --- | --- |
-| Read the log | `journalctl --user -u ramwache.service -n 30` |
-| Pause | `systemctl --user stop ramwache.service` |
-| Continue | `systemctl --user start ramwache.service` |
-| Remove | `~/.local/bin/ramwache uninstall` |
+| Read the log | `journalctl --user -u sexy-oom.service -n 30` |
+| Pause | `systemctl --user stop sexy-oom.service` |
+| Continue | `systemctl --user start sexy-oom.service` |
+| Remove | `~/.local/bin/sexy-oom uninstall` |
 
 Program and unit are in `~/.local/bin` and `$XDG_CONFIG_HOME/systemd/user`, by default `~/.config/systemd/user`. A unit of your own there takes precedence over the unit for everybody from the installation for the whole machine.
 
@@ -208,7 +221,7 @@ If a service ends with an error, systemd restarts it, the user service after fiv
 
 ### OpenRC
 
-The OpenRC service runs with administrator rights. Its soft limit only controls the group meant for it, `/sys/fs/cgroup/ramwache.apps`. All programs on the machine that were started this way share its budget. The service needs `openrc-run` and `supervise-daemon`. Check these two lines first.
+The OpenRC service runs with administrator rights. Its soft limit only controls the group meant for it, `/sys/fs/cgroup/sexy-oom.apps`. All programs on the machine that were started this way share its budget. The service needs `openrc-run` and `supervise-daemon`. Check these two lines first.
 
 ```bash
 cat /sys/fs/cgroup/cgroup.controllers
@@ -218,38 +231,39 @@ cat /sys/fs/cgroup/cgroup.controllers
 cat /sys/fs/cgroup/cgroup.subtree_control
 ```
 
-If the first output does not contain `memory`, check the kernel configuration and the cgroup v2 setup. If `memory` is only missing in the second output, you can add the line `ramwache_enable_memory=yes` to `/etc/conf.d/ramwache`. That explicitly allows the service to enable the memory controller for subgroups of the root. This change affects the whole hierarchy. On stop the controller stays enabled for other groups. Without that permission the installation aborts in this case.
+If the first output does not contain `memory`, check the kernel configuration and the cgroup v2 setup. If `memory` is only missing in the second output, you can add the line `sexy_oom_enable_memory=yes` to `/etc/conf.d/sexy-oom`. That explicitly allows the service to enable the memory controller for subgroups of the root. This change affects the whole hierarchy. On stop the controller stays enabled for other groups. Without that permission the installation aborts in this case.
 
 ```bash
-sudo ./ramwache install-openrc
+sudo ./sexy-oom install-openrc
 ```
 
 ```bash
-/usr/local/bin/ramwache status
+/usr/local/bin/sexy-oom status
 ```
 
 ```bash
-/usr/local/bin/ramwache run --sudo -- cat /proc/self/cgroup
+/usr/local/bin/sexy-oom run --sudo -- cat /proc/self/cgroup
 ```
 
-The test should print `0::/ramwache.apps`. The installation sets up the autostart in the runlevel `default`. The group is empty at first. Start large programs on purpose, for example with `/usr/local/bin/ramwache run --sudo -- make -j4` in the project directory.
+The test should print `0::/sexy-oom.apps`. The installation sets up the autostart in the runlevel `default`. The group is empty at first. Start large programs on purpose, for example with `/usr/local/bin/sexy-oom run --sudo -- make -j4` in the project directory.
 
-With `sudo ./ramwache install-openrc --system` the service ends processes from all of the machine instead of just the group. Without a group per app that comes down to the largest unprotected process. Later you switch this on with `ramwache_scope=system` in `/etc/conf.d/ramwache`.
+With `sudo ./sexy-oom install-openrc --system` the service ends processes from all of the machine instead of just the group. Without a group per app that comes down to the largest unprotected process. Later you switch this on with `sexy_oom_scope=system` in `/etc/conf.d/sexy-oom`.
 
 The program itself is started as a normal user. `--sudo`, or `--doas` as an alternative, only serves to write its own process ID into the fixed group through `/usr/bin/tee`. The helper may ask for your password in the terminal. Do not grant blanket passwordless rights for `tee`. With enough cgroup delegation you can also use `run -- PROGRAM`. Programs that are already running are not moved. A new window of an app that is already running can stay outside the group.
 
 | Task | Command |
 | --- | --- |
-| Status | `sudo rc-service ramwache status` |
-| Pause | `sudo rc-service ramwache stop` |
-| Continue | `sudo rc-service ramwache start` |
-| Remove | `sudo /usr/local/bin/ramwache uninstall-openrc` |
+| Status | `sudo rc-service sexy-oom status` |
+| Read the log | `tail -n 30 /var/log/sexy-oom.log` |
+| Pause | `sudo rc-service sexy-oom stop` |
+| Continue | `sudo rc-service sexy-oom start` |
+| Remove | `sudo /usr/local/bin/sexy-oom uninstall-openrc` |
 
-The program is at `/usr/local/bin/ramwache`, the init script at `/etc/init.d/ramwache`. Your own settings under `/etc/conf.d` are kept. There `ramwache_reserve=15`, `ramwache_kill_at=90` and `ramwache_scope=group` override the defaults of the installation. If the reserve is not above the kill line, the service raises it to the smallest fitting value at start and writes that to the log. A group that is still in use stays in place on stop, without the Ramwache limit. Before installing again the programs have to leave that group and the empty group has to be removed.
+The program is at `/usr/local/bin/sexy-oom`, the init script at `/etc/init.d/sexy-oom`. Your own settings under `/etc/conf.d` are kept. There `sexy_oom_reserve=15`, `sexy_oom_kill_at=90` and `sexy_oom_scope=group` override the defaults of the installation. If the reserve is not above the kill line, the service raises it to the smallest fitting value at start and writes that to the log. A group that is still in use stays in place on stop, without the sexy-oom limit. Before installing again the programs have to leave that group and the empty group has to be removed.
 
 ## 3. Check zram and the regulation
 
-Ramwache works with zram swap that is already active. It creates no swap devices, runs no `swapoff` and changes neither the global swappiness nor the compression method. Check `swapon --show` and `zramctl` if needed. Without zram the kill line stays active too.
+sexy-oom works with zram swap that is already active. It creates no swap devices, runs no `swapoff` and changes neither the global swappiness nor the compression method. Check `swapon --show` and `zramctl` if needed. Without zram the kill line stays active too.
 
 | System | Where to look for zram |
 | --- | --- |
@@ -258,17 +272,17 @@ Ramwache works with zram swap that is already active. It creates no swap devices
 | Gentoo with OpenRC | [sys-block/zram-init](https://packages.gentoo.org/packages/sys-block/zram-init) and its [configuration](https://github.com/vaeth/zram-init/blob/main/openrc/conf.d/zram-init) |
 | Gentoo with systemd | Check existing swap units or the configuration of the [zram-generator](https://github.com/systemd/zram-generator) |
 
-`ramwache status` shows the available RAM, the target, the kill line, the group, its soft limit, PSI and the swap usage. For zram it tells the logical size from the RAM actually used.
+`sexy-oom status` shows the available RAM, the target, the kill line, the group, its soft limit, PSI and the swap usage. For zram it tells the logical size from the RAM actually used.
 
-- Ramwache reads `MemAvailable` and `MemTotal` every 50 to 1000 milliseconds, depending on the distance to the kill line, and every 20 while RAM is falling clearly. The interval assumes a good 1 GiB of growth per second and core, at least 6 GiB per second, and twice the pace it has just measured. While RAM is falling, it aims at the point one second before the line, and within three seconds of the line it measures at least ten times per second. As long as the system service does the ending, the user service stays at ten measurements per second at most. The zram capacity is not added to the physical RAM.
-- Above the target the group may grow by about the available difference. The first soft limit is at least at the current usage. When memory is short it is not raised along with a growing program all the time. It does not follow a group downwards either that the kernel is squeezing right now, but stays where it was when the reserve was undercut. It tightens every three seconds at the earliest, it may open after one.
+- sexy-oom reads `MemAvailable` and `MemTotal` every 50 to 1000 milliseconds, depending on the distance to the kill line, and every 20 while RAM is falling clearly. The interval assumes a good 1 GiB of growth per second and core, at least 6 GiB per second, and twice the pace it has just measured. While RAM is falling, it aims at the point one second before the line, and within three seconds of the line it measures at least ten times per second. As long as the system service does the ending, the user service stays at ten measurements per second at most. The zram capacity is not added to the physical RAM.
+- Above the target the group may grow by the room that is left above the reserve: the soft limit is the current use of the group plus that room. Page cache of the group is part of its use and of available RAM at the same time, so on a machine with a lot of cache the sum reaches all of RAM. The limit is then set to all of RAM and does nothing until the reserve comes close. Up to 3.2.0 it was capped at RAM minus the reserve, and a group full of page cache was throttled far above the reserve. The first soft limit is at least at the current usage. When memory is short it is not raised along with a growing program all the time. It does not follow a group downwards either that the kernel is squeezing right now, but stays where it was when the reserve was undercut. It tightens every three seconds at the earliest, it may open after one.
 - With the default reserve of 15% the soft limit takes effect from 85% in use, so before processes are ended from 90%. The kernel then slows the group down and swaps its pages out to zram. In the load test that throttled a hog from a good 3 to around 0.5 GiB per second.
-- If the reserve is undercut, Ramwache can additionally reclaim memory after two seconds when the zram is suitable. At the kill line the choice of processes comes first. A single step is limited to the shortfall to the reserve, 0.5% of RAM and 64 MiB. At least two seconds pass between requests. After three attempts with little effect the extra function pauses for 30 seconds.
+- If the reserve is undercut, sexy-oom can additionally reclaim memory after two seconds when the zram is suitable. At the kill line the choice of processes comes first. A single step is limited to the shortfall to the reserve, 0.5% of RAM and 64 MiB. At least two seconds pass between requests. After three attempts with little effect the extra function pauses for 30 seconds.
 - This extra function needs a writable `memory.reclaim` and usable PSI values of the system and the group. From 10% `some` or 2% `full` in the ten second average the request is skipped. The soft limit stays active.
 - All swap devices with the highest priority have to be zram devices. Each needs less than 90% usage and room for two steps, also with a zram RAM limit set. From 32 MiB of original data on, the ratio of original data to RAM used has to be at least 1.2. The readable swap limits of the group and its parents are checked as well.
-- For single requests Ramwache uses `swappiness=133` where possible. Older kernels can fall back to their own weighting. The kernel decides which pages are freed and what is actually swapped. A request is no guaranteed gain of memory.
+- For single requests sexy-oom uses `swappiness=133` where possible. Older kernels can fall back to their own weighting. The kernel decides which pages are freed and what is actually swapped. A request is no guaranteed gain of memory.
 
-Try not to change the limit of the group in parallel while the service is running. Ramwache does not take over an existing finite limit and leaves changes by others in place once it sees them. The service keeps running in that case: only the soft regulation pauses, the ending at the line stays active, and every 30 seconds it checks whether the limit is free again. `status` then shows "active, soft limit paused". Ramwache remembers its last own setting in `ramwache-rs.state` in the personal runtime directory, or under `/run` for OpenRC.
+Try not to change the limit of the group in parallel while the service is running. sexy-oom does not take over an existing finite limit and leaves changes by others in place once it sees them. The service keeps running in that case: only the soft regulation pauses, the ending at the line stays active, and every 30 seconds it checks whether the limit is free again. `status` then shows "active, soft limit paused". sexy-oom remembers its last own setting in `sexy-oom.state` in the personal runtime directory, or under `/run` for OpenRC.
 
 ## Source code and tests
 
@@ -298,15 +312,18 @@ The source is split into folders by task. Every file has one topic and stays bel
 | `src/control/` | the two services and everything on the running system: soft limit, change journal, calls to systemd, runtime data of the system service, notices |
 | `src/termination/` | choosing and ending: limits, protection list, scope, census, pace of the fall, stall, verdict, extent of an action, signals, the watch, preview |
 | `src/setup/` | installation: service files, checks, user and system installation |
-| `openrc/ramwache` | init script for OpenRC |
+| `openrc/sexy-oom` | init script for OpenRC |
+| `vmtest/` | tests in a virtual machine with real root: building the images, the runner, the scenarios |
 
-The tests are next to the code, in `tests.rs` or a folder `tests/`. Direct kernel calls exist only in `src/termination/syscall.rs`: signals through the process directory, `mlockall` and `process_mrelease`. Everywhere else unsafe code is forbidden. The defaults of 15% reserve and 90% kill line are in `src/policy/buffer.rs` and `src/termination/limits.rs`.
+The unit tests are next to the code, in `tests.rs` or a folder `tests/`. Direct kernel calls exist only in `src/termination/syscall.rs`: signals through the process directory, `mlockall` and `process_mrelease`. Everywhere else unsafe code is forbidden. The defaults of 15% reserve and 90% kill line are in `src/policy/buffer.rs` and `src/termination/limits.rs`.
 
-The 95 tests use simulated readings, temporary files and test processes started for them. Among other things they check the exact threshold, the choice by group and growth, the number of processes per action, a group of several real processes that ends in one action, the actions before the line when racing and when stalling and the cases in which they must not happen, the measuring interval, sparing others when the cause is somebody else's, the scope of the system service including root and other users, the real signals including the immediate `SIGKILL` at critical RAM, the handover between user and system service, several swap devices, the service files and the OpenRC init script. Run them as a normal user. On machines with systemctl, creating and removing the autostart links is checked too, in an isolated directory.
+The 102 tests use simulated readings, temporary files and test processes started for them. Among other things they check the exact threshold, the choice by group and growth, the number of processes per action, a group of several real processes that ends in one action, a hog the kernel is holding back whose processes still all go at once, which regular census that comparison goes back to, the actions before the line when racing and when stalling and the cases in which they must not happen, the measuring interval, the soft limit of a group that is full of page cache, sparing others when the cause is somebody else's, the scope of the system service including root and other users, the real signals including the immediate `SIGKILL` at critical RAM, the handover between user and system service, several swap devices, the service files, the OpenRC init script and the refusal to install next to Ramwache. Run them as a normal user. On machines with systemctl, creating and removing the autostart links is checked too, in an isolated directory.
 
-### Load test
+### Load test of 3.0.0
 
-I tested 3.0.0 under real load on Gentoo with systemd 261, GNOME on Wayland, 30 GiB of RAM and 30 GiB of zram. The kill line was at 70% and the reserve at 35%, so that the running desktop keeps enough air. The user service was limited to its own group `ramwache.slice`. The hogs were Python processes.
+The following sections are in the order in which the tests happened. The widest ones come last: the tests in a virtual machine, with real root on three distributions.
+
+I tested 3.0.0 under real load on Gentoo with systemd 261, GNOME on Wayland, 30 GiB of RAM and 30 GiB of zram. The kill line was at 70% and the reserve at 35%, so that the running desktop keeps enough air. The user service was limited to a group of its own with `--only-run`. The hogs were Python processes.
 
 | Case | Result |
 | --- | --- |
@@ -318,9 +335,9 @@ I tested 3.0.0 under real load on Gentoo with systemd 261, GNOME on Wayland, 30 
 
 In the second case earlyoom was still running next to it, with its threshold at 20% available. It ended six small processes of two desktop apps that had nothing to do with the shortage, and neither of the two hogs. That is exactly what the choice by group and growth is for.
 
-What these tests do not show: for this table I checked the system service and the installation without real root rights, in a sealed-off environment in which the service takes itself for root, and with a stand-in for the `systemctl` of the system level. There the service may only end processes from its own environment. That it ends processes of real root and of other users is therefore only covered by the tests with rebuilt process data. Starting the user service for other users who are logged in did not run against a real system either. I did not test OpenRC under load, not `--system` there either, and not the shared group `app.slice`. Fedora and Arch are untested.
+What these tests did not show: for this table I checked the system service and the installation without real root rights, in a sealed-off environment in which the service takes itself for root, and with a stand-in for the `systemctl` of the system level. There the service may only end processes from its own environment. That left open whether it ends processes of real root and of other users, whether the user service starts for other users who are logged in, how the shared group `app.slice` behaves, OpenRC under load with and without `--system`, and Fedora and Arch. The tests in a virtual machine at the end cover these points.
 
-### Load test with many processes
+### Load test of 3.1.0 with many processes
 
 What triggered 3.1.0 was a test that 3.0.0 did not pass. A Python script starts one process per core, 14 on my machine, and each fills RAM with random data as fast as it can, together a good 3 GiB per second. 3.0.0 ended one process per action and after eight actions did nothing for a minute, without saying so. The remaining six processes filled the RAM, the machine hung, and in the end the kernel ended two desktop apps. On the side the soft limit throttled apps that had nothing to do with the shortage.
 
@@ -336,9 +353,9 @@ I needed the second case twice. On the first attempt the service slept too long 
 
 After that the original script ran once more against the real installation, with root and the default line of 90%, started from a terminal tab. It stayed at one action: `SIGTERM` to all 14 processes, counted with 21.3 GiB, at a fall of 3.5 GiB per second. The lowest point measured was 3.00 GiB available, the line is at 3.08 GiB. 0.2 seconds later 8.3 GiB were available again. The kernel ended nothing, and the soft limit of the apps stayed where it was. On the way down the kernel swapped around 3 GiB of other apps out to zram. That already happens before the line through its normal memory reclaim, on this machine with `vm.swappiness` 180.
 
-What these runs do not show: in the sealed-off environment the service can only end the test processes, other apps cannot be chosen by it at all. That others are spared is therefore only checked by the tests with rebuilt process data here. With the default line of 90% and real root there is only the one run with the original script. I did not run the cases with 17 and with 1 GiB per second there. The changed soft limit is only checked with simulated readings too.
+What these runs did not show: in the sealed-off environment the service can only end the test processes, other apps cannot be chosen by it at all. That others are spared was therefore only checked by the tests with rebuilt process data. With the default line of 90% and real root there was only the one run with the original script. I did not run the cases with 17 and with 1 GiB per second there. The changed soft limit was only checked with simulated readings too.
 
-### Load test of the actions before the line
+### Load test of 3.2.0, the actions before the line
 
 That one run of 3.1.0 against the real installation ended well, but the desktop lagged for about a second. The kernel confirms it: during that run tasks waited for memory for 1.28 seconds in total, according to `/proc/pressure/memory`. That is what 3.2.0 is about.
 
@@ -354,11 +371,88 @@ I repeated the test with 3.2.0 on the same machine, again with a service of its 
 
 In between there was a run that went wrong, and it is the reason for the second case in the table further up. With a first version that only knew the racing case, the same 14 processes at 3.3 GiB per second were not ended before the line at all. At 7.4 GiB available free memory was used up, RAM stood almost still for 0.75 seconds while the kernel was freeing pages, and with the fall slowed down like that it did not look very fast any more. The hogs ran into their own safety stop at 5.4 GiB, and tasks had waited for memory for 0.71 seconds. Whether free memory runs out before the line depends on how much of RAM the page cache holds at that moment. In the run from the table it held less, so the fall was never slowed.
 
-What these runs do not show: the stalling case has only been checked with simulated readings so far, not under real load. I tried to provoke that stall again with the last two rows of the table, but in those runs the kernel kept up. 3.2.0 has not run against the real installation with root yet. And as before, in the sealed-off environment the service can only end the test processes.
+What these runs did not show: the stalling case had only been checked with simulated readings, not under real load. I tried to provoke that stall again with the last two rows of the table, but in those runs the kernel kept up. And as before, in the sealed-off environment the service can only end the test processes. The run against the real installation follows now.
+
+### The original script against the installed 3.2.0
+
+Then the original script ran against the installed 3.2.0, with root, the default line of 90% and the default reserve, started from a terminal tab: 14 processes that each take 512 MiB of random data at a time, as fast as they can. Next to it a small recorder wrote down available RAM and the stall counters of the kernel several times per second. Before the start 17.54 GiB were available.
+
+| Moment | What happened |
+| --- | --- |
+| after about 2.9 GiB of growth | Available RAM stands still at about 14.6 GiB for 1.8 seconds. During that time tasks wait for memory nearly all the time, `some` and `full` are close to 100%. |
+| the four seconds after that | RAM falls slowly, at first by 0.75 and in the end by 2.5 GiB per second, down to 9.0 GiB. Tasks wait for memory 60 to 80% of the time. |
+| 5.9 seconds after the standstill began | `Stalling before 90% RAM, 8.61 GiB available, was falling by 2.49 GiB/s`: `SIGTERM` to 11 of the 14 processes, counted with 12.91 GiB. After that 19.48 GiB are available. |
+| 3.3 seconds later | The three processes that were left have filled RAM at about 5 GiB per second, this time without a stall. `Just before 90% RAM, 7.49 GiB available, falling by 4.50 GiB/s`: `SIGTERM` to these 3, counted with 16.62 GiB. After that 23.95 GiB are available. |
+
+The kernel ended nothing, and the lowest point was 7.49 GiB, far above the line at 3.08 GiB. But tasks waited for memory for 4.68 seconds in total, and for 3.98 of them everything waited at once. That is a desktop that hangs for seconds, and it is worse than the 1.28 seconds of 3.1.0. Two things went wrong, and both are fixed in 4.0.0.
+
+**The standstill was the soft limit, not a lack of memory.** Before the start the group `app.slice` held about 23.3 GiB, and at least 10 GiB of that were page cache: files the apps had read, which the kernel can drop at any time. Such pages count as use of the group and as available RAM at the same time. The soft limit was the use of the group plus the room above the reserve, but never more than RAM minus the reserve, which is 26.22 GiB here. With that much cache in the group this cap was only 2.9 GiB away, while 47% of RAM were still available. The hog ran into it at full speed. From there on the kernel held back the whole group, the desktop apps in it included, and swapped their pages out: 3.27 GiB of the group were in swap afterwards. Now the limit is the use of the group plus the room above the reserve and nothing else, with all of RAM as the only cap.
+
+**The first action missed three processes.** The service had only begun to count the groups half a second before it acted. In such a short time three of the 14 processes had hardly grown, because the kernel was holding the group back and let them run in turns. They did not reach a quarter of the growth of the fastest one, so they stayed, and it took a second action to end them. Now the comparison is also made with the last regular census, which is up to a minute old. Against that one all 14 have grown.
+
+### Tests in a virtual machine
+
+The folder `vmtest/` tests the real thing: the installed service with real root, a real systemd or OpenRC, several users and real memory pressure, in a machine that may hang or lose processes without harm. A container alone is not enough for that, because it shares the memory of the host.
+
+| Script | What it does |
+| --- | --- |
+| `vmtest/build-image.sh fedora` | Builds the root file system from the official container image with rootless podman and turns it into an ext4 image. `arch` and `alpine` work the same way. |
+| `vmtest/run.sh fedora nuke-tab` | Boots that image with QEMU and KVM and the kernel of the host, by default with 6 GiB of RAM and 6 cores. The scenarios and the binary reach the machine on a second disk, and what it writes to its serial line is printed. Every run starts from the untouched image. |
+| `vmtest/all.sh fedora` | Runs every scenario in a machine of its own and prints one line per result. On `alpine` that is the one scenario for OpenRC. |
+
+Nothing of this needs root on the host. It needs QEMU with KVM, podman, `mkfs.ext4` and a statically linked build of the program:
+
+```bash
+RUSTFLAGS='-C target-feature=+crt-static' cargo build --release --locked --target x86_64-unknown-linux-gnu
+```
+
+Inside the machine there is zram as large as the RAM with the kernel settings of my desktop, a user `tester` with a running user manager and a second user `other`. A scenario starts its hog the way it would start on a desktop: in a scope of its own inside `app.slice` like a terminal tab does, as a system service of root, or as the other user. Next to it runs a stand-in for a desktop program in `app.slice`. It holds 150 MiB, touches them all the time, wakes up every 10 milliseconds and writes down how late each wake-up came. Every run also records the lowest point of available RAM, for how long tasks waited for memory and whether the OOM killer of the kernel stepped in. The scenarios are in `vmtest/guest/scenario/`, and what can be set for one is written at the top of its file.
+
+I ran all twelve systemd scenarios with 4.0.0 on Fedora 45 and on Arch Linux, and the OpenRC scenario on Alpine 3.25 with OpenRC 0.64.3. Each machine had kernel 7.3.9, 5.77 GiB of usable RAM and 6 cores, so the line is at 590 MiB available and the reserve at 886 MiB. All of them passed, and in none of them the OOM killer of the kernel stepped in. Where two numbers are given, the first one is Fedora and the second one Arch.
+
+| Scenario | Result |
+| --- | --- |
+| `install`: setting up for the whole machine and removing it again | Both services run, the user service for the user who is logged in. `status` and `preview` work. A second installation is refused. Removing leaves no file behind, stops the user service and takes the soft limit back. |
+| `nuke-tab`: six hog processes from a terminal tab of the user, together 11% of RAM per second | One action: `Just before 90% RAM`, `SIGTERM` to all six at 1.15 and 1.20 GiB available. Lowest point 1176 and 1253 MiB. Tasks never waited for memory, and the stand-in was never more than 2 ms late. |
+| `nuke-root`: the same hog as a system service of root | One action, all six. Lowest point 1250 and 1241 MiB, no waiting, the stand-in at most 2 ms late. |
+| `nuke-other`: the same hog, started by the second user | One action, all six. Lowest point 1246 and 1232 MiB, no waiting. |
+| `stubborn`: the hog ignores `SIGTERM` | `SIGTERM` before the line as above. The hog keeps growing, and at half of the reserve `RAM critical` follows with `SIGKILL` to all six, without waiting for the grace period. Lowest point 295 and 311 MiB. Tasks waited for memory for 0.45 and 0.38 seconds in total, the stand-in was at most 5 and 3 ms late. |
+| `browser`: six processes in one scope, five of them only hold memory, one runs away at 12% of RAM per second | One action that ends only the runaway process, counted with 2.68 and 2.64 GiB. The five next to it stay. |
+| `slow-leak`: one process that takes 3% of RAM per second | Too slow for an action before the line. The soft limit holds the group back near the reserve, the kernel throttled it 933 and 1026 times. `At 90% RAM`: `SIGTERM` at 587 MiB available after 28 seconds. Tasks waited for memory for 0.35 and 0.33 seconds in total, the stand-in was at most 10 and 27 ms late. |
+| `loader`: a program takes 8% of RAM per second and stops by itself at 35% available | Nothing is ended, the program keeps running. |
+| `protected`: the hog carries the name `gnome-shell` and takes RAM down to 7% available | Nothing is ended, neither the hog nor the program next to it. The log says `91% RAM in use. Largest consumer gnome-shell in vte-spawn-shell.scope (...) is protected. Other programs are spared.` Lowest point 408 and 405 MiB, tasks waited for memory for 0.60 and 0.73 seconds in total. |
+| `user-only`: installed by the user without sudo | The user service ends the own hog of the user in one action before the line. A hog of root that goes below the line is left alone, with `... cannot be ended from here. Your own apps are spared.` in the log. Removing leaves nothing behind. |
+| `handover`: the system service is stopped while both run | The user service says that it takes over, ends the hog in one action before the line and hands the ending back when the system service is started again. |
+| `upgrade`: Ramwache 3.2.0 is installed for the whole machine | sexy-oom refuses to install and names the command. After Ramwache has removed itself with that command, sexy-oom installs, and nothing of Ramwache is left. |
+| `openrc` on Alpine | `install-system` is refused, `install-openrc` sets up the service, the autostart and the soft limit on `sexy-oom.apps`. `run --sudo` and `run --doas` put a program of a user into that group. A hog of the user inside the group: one action, all six, lowest point 1227 MiB, no waiting. With `sexy_oom_scope=system` a hog of root outside the group: one action, all six, lowest point 1221 MiB. `uninstall-openrc` leaves only the settings in `/etc/conf.d` behind, and `install-openrc --system` works too. |
+
+Two more runs are about what went wrong on my desktop with 3.2.0. For both the machine had 8 GiB of RAM and 12 cores, and the hogs ran at full speed in steps of 64 MiB (`VMTEST_MEM=8G VMTEST_CPUS=12 T_RATE=0 T_CHUNK=64`). I ran them with a build of 4.0.0 that still has the old behaviour and with the release.
+
+| Run | Old behaviour | 4.0.0 |
+| --- | --- | --- |
+| The app group holds 6 GiB of page cache before the start (`T_CACHE=6000`) | Soft limit at 6731 MiB. That is RAM minus the reserve and only 730 MiB above the use of the group, while 91% of RAM are available. The kernel throttled the group 2529 times, and tasks waited for memory for 0.14 seconds. | Soft limit at 7919 MiB, which is all of RAM. The group was not throttled once, and tasks waited for 0.007 seconds. |
+| The tab of the hog has a soft limit of its own at 1.5 GiB, so that the kernel holds the hog back (`T_HELD=1500 T_SETTLE=8`), three runs each | In two of the three runs `Stalling before 90% RAM` ended only 10 of the 12 processes. The other two kept growing to 4.5 and 4.7 GiB, and it took a second action about five seconds later to end them. In the third run it happened to get all 12. | In all three runs one action ended all 12, at 4.8 to 4.9 GiB available. Three more runs with a service that had only just started, without `T_SETTLE`, went the same way. |
+
+In both runs of the first row one action before the line ended all 12 processes. In the second row the stand-in was never more than 3 ms late: the waiting there was the hog itself, held back by its own limit.
+
+What these tests do not show:
+
+- The freeze itself. In the machine the app group only held clean page cache, and the kernel gets rid of that almost at once. So tasks hardly waited even while the group was throttled thousands of times. On my desktop the same limit meant 1.8 seconds of standstill, because there the group also held the memory of real apps that had to be swapped out. The machine shows the cause and that it is gone, but not the lag.
+- A real desktop. There is no GNOME and no graphics card in the machine, the apps are stand-ins, and it has 6 or 8 GiB of RAM instead of 30.
+- The original script on my desktop with 4.0.0. That run has not happened yet.
+- OpenRC on Gentoo. I tested OpenRC on Alpine only, and systemd only in the versions that Fedora 45 and Arch ship right now.
+
+## Changes in 4.0.0
+
+- The program is called sexy-oom now. The binary, the services, the paths, the group for `--only-run` and the settings for OpenRC are renamed, see "Coming from Ramwache". An installation under the old name is not touched, but sexy-oom refuses to install next to it and names the command that removes it.
+- The soft limit is no longer capped at RAM minus the reserve. A group that holds a lot of page cache was throttled by that cap far above the reserve, on my desktop at 47% available RAM, and that froze the desktop for seconds.
+- When a group fills RAM very fast and the machine stalls or the line is reached, the choice of its processes also compares with the last regular census. A hog that the kernel is holding back goes in one action that way, instead of leaving some of its processes for a second one.
+- OpenRC: the service writes its log to `/var/log/sexy-oom.log`.
+- New folder `vmtest/`: tests in a virtual machine with real root, on Fedora and Arch with systemd and on Alpine with OpenRC.
 
 ## Changes in 3.2.0
 
-- Ramwache acts before the kill line when a group provably fills RAM very fast: up to one second before the line at the pace of that moment, or as soon as the machine stalls on memory with the line at most three seconds away.
+- The guard acts before the kill line when a group provably fills RAM very fast: up to one second before the line at the pace of that moment, or as soon as the machine stalls on memory with the line at most three seconds away.
 - When a group is filling RAM very fast, the processes that are growing are ended, not all of its large ones. What merely is large next to them stays.
 - While RAM is falling fast towards the line, the service keeps the censuses of the last three seconds and measures at least ten times per second.
 - While RAM is falling, the measuring interval aims at the point one second before the line.
@@ -376,7 +470,7 @@ What these runs do not show: the stalling case has only been checked with simula
 
 ## Changes in 3.0.0
 
-- New system service: Ramwache ends processes from the line on for all users and for root, set up with `sudo ramwache install-system`.
+- New system service: the guard ends processes from the line on for all users and for root, set up with `install-system` and sudo.
 - The user service leaves the ending to the system service, keeps the soft limit and shows its notices on the desktop. Without a system service it works as before.
 - The apps of a user now include all scopes of the session, for example a terminal tab outside `app.slice` too.
 - After `SIGKILL` the memory is freed at once through `process_mrelease`.
