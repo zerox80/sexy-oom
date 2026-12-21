@@ -9,6 +9,7 @@ mod setup;
 mod termination;
 #[cfg(test)]
 mod testing;
+mod zram;
 
 use base::{err, read, size, Result, GIB, MIB};
 use std::process;

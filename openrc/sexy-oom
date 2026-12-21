@@ -16,7 +16,7 @@ rwgroup="$rwroot/sexy-oom.apps"
 
 depend() {
     need localmount
-    after cgroups
+    after cgroups swap zram-init
 }
 
 start_pre() {
@@ -39,6 +39,10 @@ start_pre() {
     if [ "$(cat "$rwgroup/memory.high")" != max ] && [ ! -e /run/sexy-oom.state ]; then
         eerror "This group already has a MemoryHigh."
         return 1
+    fi
+    # sexy_oom_zram=yes: set up zram swap if none is active. The service starts either way.
+    if [ "${sexy_oom_zram:-no}" = yes ]; then
+        "$command" _zram || ewarn "No zram swap could be set up."
     fi
 }
 

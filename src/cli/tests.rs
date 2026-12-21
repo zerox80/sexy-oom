@@ -1,6 +1,6 @@
 //! Tests for options and display.
 
-use super::options::options;
+use super::options::{options, Options};
 use super::status::{distribution, zram_hint};
 use crate::control::Mode;
 use crate::policy;
@@ -13,8 +13,9 @@ fn installs_keep_buffer_above_kill_line() {
     assert_eq!((DEFAULT_RESERVE, DEFAULT_KILL_AT), (15, 90));
     assert!(DEFAULT_RESERVE >= policy::least_reserve(DEFAULT_KILL_AT));
     for action in ["install", "install-openrc", "install-system"] {
-        let (_, reserve, kill_at) = options(action, &[]).unwrap();
-        assert_eq!((reserve, kill_at), (15, 90));
+        let chosen = options(action, &[]).unwrap();
+        assert_eq!((chosen.reserve, chosen.kill_at), (15, 90));
+        assert!(!chosen.zram);
     }
     let rc = include_str!("../../openrc/sexy-oom");
     assert!(rc.contains("sexy_oom_reserve:-15") && rc.contains("sexy_oom_kill_at:-90"));
@@ -24,7 +25,7 @@ fn installs_keep_buffer_above_kill_line() {
 fn kill_line_option() {
     let parse = |args: &[&str]| {
         let args: Vec<OsString> = args.iter().map(OsString::from).collect();
-        options("install", &args).map(|(_, reserve, kill_at)| (reserve, kill_at))
+        options("install", &args).map(|o| (o.reserve, o.kill_at))
     };
     assert_eq!(parse(&["--kill-at", "95"]).unwrap(), (15, 95));
     assert_eq!(
@@ -58,16 +59,39 @@ fn check_options() {
             &["--only-run".into(), "--reserve".into(), "20".into()]
         )
         .unwrap(),
-        (Mode::Private, 20, 90)
+        Options {
+            mode: Mode::Private,
+            reserve: 20,
+            kill_at: 90,
+            zram: false
+        }
     );
     assert!(options("install-openrc", &["--only-run".into()]).is_err());
     // The system service covers the whole machine, not selected programs.
     assert!(options("install-system", &["--only-run".into()]).is_err());
     assert_eq!(
         options("install-system", &["--kill-at".into(), "85".into()]).unwrap(),
-        (Mode::Apps, 16, 85)
+        Options {
+            mode: Mode::Apps,
+            reserve: 16,
+            kill_at: 85,
+            zram: false
+        }
     );
     assert!(options("install", &["--reserve".into()]).is_err());
+}
+
+#[test]
+fn zram_is_asked_for_with_an_option() {
+    for action in ["install-system", "install-openrc"] {
+        let chosen = options(action, &["--zram".into(), "--kill-at".into(), "85".into()]);
+        let chosen = chosen.unwrap();
+        assert!(chosen.zram);
+        assert_eq!(chosen.kill_at, 85);
+    }
+    // A user without root cannot give the machine a swap device.
+    let refused = options("install", &["--zram".into()]).unwrap_err();
+    assert!(refused.to_string().contains("install-system --zram"));
 }
 
 #[test]

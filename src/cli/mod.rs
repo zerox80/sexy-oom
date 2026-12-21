@@ -11,9 +11,10 @@ use crate::control::{current_state, systemd, Mode};
 use crate::metrics::Kernel;
 use crate::policy::{reserve, DEFAULT_RESERVE};
 use crate::termination::DEFAULT_KILL_AT;
-use crate::{control, err, setup, termination, Result};
+use crate::{control, err, setup, termination, zram, Result};
 use demo::demo;
 use options::options;
+pub use options::Options;
 use run::run;
 use status::status;
 use std::ffi::OsString;
@@ -34,6 +35,8 @@ fn help() {
   run [--sudo|--doas] -- PROGRAM [ARGUMENTS...]
   Options:  --kill-at 70..97   end a process at this percentage of RAM in use
             --reserve 5..40    reserve in percent, must be above the kill line
+            --zram             set up zram swap at every start if none is active,
+                               for install-system and install-openrc
   With OpenRC, --sudo and --doas are only used to switch the group."
     );
 }
@@ -90,14 +93,14 @@ pub fn dispatch() -> Result<()> {
                 .filter(|a| !(wide && *a == "--system"))
                 .cloned()
                 .collect();
-            let (mode, pct, kill_at) = options(name, &rest)?;
+            let chosen = options(name, &rest)?;
             if name == "install-system" {
-                return setup::install_system(pct, kill_at);
+                return setup::install_system(chosen.reserve, chosen.kill_at, chosen.zram);
             }
             if name == "install" && systemd() && control::uid()? == 0 {
                 return err("With sudo, install-system sets up protection for the whole machine, root included. Without sudo, install only protects your own apps.");
             }
-            setup::install(mode, pct, kill_at, wide)
+            setup::install(chosen, wide)
         }
         Some("uninstall" | "uninstall-openrc") if args.is_empty() => {
             setup::uninstall(action == "uninstall")
@@ -120,6 +123,7 @@ pub fn dispatch() -> Result<()> {
             control::serve(Mode::parse(arg(0)?)?, reserve(arg(1)?)?, kill_at, wide)
         }
         Some("_reset") if args.len() == 1 => control::reset(Mode::parse(arg(0)?)?),
+        Some(zram::COMMAND) if args.is_empty() => zram::boot(),
         Some("-V" | "--version") => {
             println!("sexy-oom {}", env!("CARGO_PKG_VERSION"));
             Ok(())

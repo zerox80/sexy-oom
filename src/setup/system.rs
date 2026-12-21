@@ -16,7 +16,7 @@ use std::{fs, io};
 
 /// Protection for the whole machine: a system service that also ends processes of root and
 /// other users, plus the user service for every login.
-pub fn install_system(reserve: u8, kill_at: u8) -> Result<()> {
+pub fn install_system(reserve: u8, kill_at: u8, zram: bool) -> Result<()> {
     root_with_systemd("install-system")?;
     termination::check_support()?;
     predecessor::refuse()?;
@@ -51,6 +51,10 @@ pub fn install_system(reserve: u8, kill_at: u8) -> Result<()> {
     }) {
         return err("A unit sexy-oom.service already exists on the system");
     }
+    // zram comes first: if this machine cannot have it, nothing is installed.
+    if zram {
+        super::swap()?;
+    }
     eprintln!("Warning: From {kill_at}% RAM in use, suitable processes are ended automatically, including those of root and other users. Unsaved data can be lost.");
     let mut created = Vec::new();
     let mut started = false;
@@ -60,7 +64,7 @@ pub fn install_system(reserve: u8, kill_at: u8) -> Result<()> {
             Ok(())
         })?;
         created.push(files[0]);
-        create_text(files[1], 0o644, &system_unit(kill_at))?;
+        create_text(files[1], 0o644, &system_unit(kill_at, zram))?;
         created.push(files[1]);
         let unit = systemd_unit(Mode::Apps, reserve, kill_at, SYSTEM_BIN);
         create_text(files[2], 0o644, &unit)?;
@@ -85,6 +89,7 @@ pub fn install_system(reserve: u8, kill_at: u8) -> Result<()> {
     })();
     if let Err(failure) = setup {
         eprintln!("Start aborted: {failure}");
+        super::swap_stays();
         if started {
             let _ = sys(&["disable", "--now", SERVICE]);
             let _ = sys(&["--global", "disable", SERVICE]);
@@ -165,5 +170,6 @@ pub fn uninstall_system() -> Result<()> {
     }
     sys(&["daemon-reload"])?;
     println!("sexy-oom removed. Programs that are already running keep running.");
+    super::swap_stays();
     Ok(())
 }

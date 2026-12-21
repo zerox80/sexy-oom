@@ -1,7 +1,9 @@
 //! Tests for the service files and the `OpenRC` script.
 
+use super::checks::says_yes;
 use super::predecessor::trace;
 use super::units::{system_unit, systemd_unit, SYSTEM_BIN, USER_PROGRAM};
+use super::user::rc_unit;
 use crate::control;
 use crate::control::Mode;
 use crate::policy::DEFAULT_RESERVE;
@@ -38,7 +40,8 @@ fn systemd_service_is_outside_target() {
 
 #[test]
 fn system_service_unit() {
-    let text = system_unit(85);
+    let text = system_unit(85, false);
+    assert!(!text.contains("_zram") && !text.contains("ExecStartPre"));
     assert!(text.contains("ExecStart=/usr/local/bin/sexy-oom _serve system 85\n"));
     assert!(text.contains("WantedBy=multi-user.target"));
     // Runtime data readable by everyone so the user services can see it.
@@ -55,10 +58,56 @@ fn system_service_unit() {
 }
 
 #[test]
+fn the_system_service_can_set_up_zram_before_it_starts() {
+    let text = system_unit(90, true);
+    // The dash lets the service start even if no zram could be set up.
+    assert!(text.contains(
+        "Type=notify\nExecStartPre=-/usr/local/bin/sexy-oom _zram\nExecStart=/usr/local/bin/sexy-oom _serve system 90\n"
+    ));
+    // Another tool that sets up zram as a service goes first, so nothing is set up twice.
+    assert!(text.contains("\nAfter=zramswap.service zram-config.service zram-init.service zramd.service\nStartLimitIntervalSec=0\n"));
+    assert!(!system_unit(90, false).contains("After="));
+}
+
+#[test]
+fn the_openrc_script_takes_the_chosen_values_as_defaults() {
+    let text = rc_unit(20, 85, true, true);
+    assert!([
+        "sexy_oom_reserve:-20}",
+        "sexy_oom_kill_at:-85}",
+        "sexy_oom_scope:-system}"
+    ]
+    .iter()
+    .all(|chosen| text.contains(chosen)));
+    assert!(text.contains("sexy_oom_zram:-yes}") && !text.contains("sexy_oom_zram:-no"));
+    let plain = rc_unit(15, 90, false, false);
+    assert_eq!(plain, include_str!("../../openrc/sexy-oom"));
+}
+
+#[test]
+fn settings_of_the_openrc_service() {
+    let conf =
+        "# comment\nsexy_oom_scope=system\n  sexy_oom_zram=\"yes\"\nsexy_oom_enable_memory=no\n";
+    assert!(says_yes(conf, "sexy_oom_zram"));
+    assert!(!says_yes(conf, "sexy_oom_enable_memory"));
+    assert!(!says_yes(conf, "sexy_oom_scope"));
+    assert!(says_yes(
+        "sexy_oom_enable_memory=yes",
+        "sexy_oom_enable_memory"
+    ));
+    // A longer name that starts the same way is another setting.
+    assert!(!says_yes("sexy_oom_zram_size=yes", "sexy_oom_zram"));
+    assert!(!says_yes("#sexy_oom_zram=yes", "sexy_oom_zram"));
+}
+
+#[test]
 fn openrc_service_defaults() {
     let text = include_str!("../../openrc/sexy-oom");
     assert!(text.contains("supervisor=\"supervise-daemon\""));
     assert!(text.contains("sexy_oom_enable_memory:-no"));
+    // Without --zram the script leaves swap alone. A swap of the system comes up first.
+    assert!(text.contains("sexy_oom_zram:-no"));
+    assert!(text.contains("after cgroups swap zram-init"));
     assert!(text.contains("_reset sexy-oom.apps"));
     // OpenRC keeps no log of its own, so the service names a file for it.
     assert!(text.contains("output_log=\"/var/log/sexy-oom.log\""));
@@ -108,7 +157,7 @@ fn offline_unit_enable_and_disable() {
     );
     t.put(
         "etc/systemd/system/sexy-oom.service",
-        &system_unit(DEFAULT_KILL_AT),
+        &system_unit(DEFAULT_KILL_AT, true),
     );
     for op in ["enable", "is-enabled", "disable"] {
         let output = Command::new("/usr/bin/systemctl")
@@ -137,9 +186,13 @@ fn openrc_hook_does_not_change_parent_without_opt_in() {
     t.put("group/cgroup.controllers", "memory pids");
     t.put("group/cgroup.subtree_control", "pids");
     t.put("group/sexy-oom.apps/memory.high", "max");
+    t.put("fake", "#!/bin/sh\necho \"$1\" >> called\nexit 1\n");
     let script = r#"
     . ./init
     eerror() { echo "$*" >&2; }
+    ewarn() { echo "$*" >&2; }
+    chmod 755 fake
+    command="$PWD/fake"
     rwroot="$PWD/group"
     rwgroup="$rwroot/sexy-oom.apps"
     sexy_oom_enable_memory=no
@@ -148,6 +201,13 @@ fn openrc_hook_does_not_change_parent_without_opt_in() {
     sexy_oom_enable_memory=yes
     start_pre || exit 3
     [ "$(cat "$rwroot/cgroup.subtree_control")" = +memory ] || exit 4
+    # Without the setting nothing asks for zram. With it the start goes on even if
+    # the call fails.
+    [ ! -e called ] || exit 7
+    sexy_oom_zram=yes
+    start_pre || exit 8
+    [ "$(cat called)" = _zram ] || exit 9
+    unset sexy_oom_zram
     [ "$command_args" = "_serve sexy-oom.apps 15 90 group" ] || exit 5
     sexy_oom_reserve=25 sexy_oom_kill_at=80 sexy_oom_scope=system
     . ./init
@@ -158,6 +218,7 @@ fn openrc_hook_does_not_change_parent_without_opt_in() {
         .env_remove("sexy_oom_reserve")
         .env_remove("sexy_oom_kill_at")
         .env_remove("sexy_oom_scope")
+        .env_remove("sexy_oom_zram")
         .args(["-c", script])
         .output()
         .unwrap();

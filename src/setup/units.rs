@@ -1,6 +1,7 @@
 //! The service files that are created during installation.
 
 use crate::control::Mode;
+use crate::zram;
 
 pub const SERVICE: &str = "sexy-oom.service";
 
@@ -16,6 +17,9 @@ pub const USER_PROGRAM: &str = "\"%h/.local/bin/sexy-oom\"";
 pub const SYSTEM_BIN: &str = "/usr/local/bin/sexy-oom";
 
 pub(super) const SYSTEM_UNIT: &str = "/etc/systemd/system/sexy-oom.service";
+
+/// Services of other tools that set up zram swap: zram-tools, zram-config, zram-init, zramd.
+const ZRAM_SERVICES: &str = "zramswap.service zram-config.service zram-init.service zramd.service";
 
 /// Applies to all users of the machine and starts at every login.
 pub(super) const GLOBAL_UNIT: &str = "/etc/systemd/user/sexy-oom.service";
@@ -55,16 +59,27 @@ WantedBy=default.target
 
 /// Unit for the system service. It runs as root and ends processes of all users
 /// from the kill line. Its runtime data is readable by everyone under /run/sexy-oom.
-pub fn system_unit(kill_at: u8) -> String {
+/// With `zram` it sets up zram swap before every start. If that fails, it starts anyway.
+pub fn system_unit(kill_at: u8, zram: bool) -> String {
+    // A zram swap from the generator of systemd is up before any service starts.
+    // The other common setups are services themselves and have to come first.
+    let (after, before) = if zram {
+        (
+            format!("After={ZRAM_SERVICES}\n"),
+            format!("ExecStartPre=-{SYSTEM_BIN} {}\n", zram::COMMAND),
+        )
+    } else {
+        (String::new(), String::new())
+    };
     format!(
         r"{MARKER}
 [Unit]
 Description=sexy-oom system service (ends processes from {kill_at}%% RAM in use, all users)
-StartLimitIntervalSec=0
+{after}StartLimitIntervalSec=0
 
 [Service]
 Type=notify
-ExecStart={SYSTEM_BIN} _serve system {kill_at}
+{before}ExecStart={SYSTEM_BIN} _serve system {kill_at}
 RuntimeDirectory=sexy-oom
 RuntimeDirectoryMode=0755
 Restart=on-failure

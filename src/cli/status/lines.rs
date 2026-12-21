@@ -83,6 +83,14 @@ pub(super) fn zram(s: &Sample, distro: &str, manager: &str) {
         .as_ref()
         .is_some_and(|list| !list.iter().any(|d| d.zram))
     {
+        let install = match manager {
+            "systemd" => Some("sudo sexy-oom install-system --zram"),
+            "OpenRC" => Some("sexy-oom install-openrc --zram"),
+            _ => None,
+        };
+        if let Some(install) = install {
+            println!("Hint       No zram swap. An installation with {install} sets one up.");
+        }
         if let Some(hint) = zram_hint(distro, manager) {
             println!("Hint       For zram, please check {hint}.");
         }

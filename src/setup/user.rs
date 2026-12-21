@@ -4,6 +4,7 @@ use super::checks::check;
 use super::files::{create_file, create_text, Paths};
 use super::openrc::rc;
 use super::units::{systemd_unit, MARKER, PRIVATE_UNIT, RC_UNIT, SERVICE, USER_PROGRAM};
+use crate::cli::Options;
 use crate::control::{ctl, Mode, State};
 use crate::{control, err, read, Result};
 use std::fs::File;
@@ -12,7 +13,7 @@ use std::time::Duration;
 use std::{fs, io};
 
 /// The `OpenRC` script with the chosen values as defaults.
-fn rc_unit(reserve: u8, kill_at: u8, wide: bool) -> String {
+pub(super) fn rc_unit(reserve: u8, kill_at: u8, wide: bool, zram: bool) -> String {
     let scope = if wide {
         "sexy_oom_scope:-system"
     } else {
@@ -28,6 +29,14 @@ fn rc_unit(reserve: u8, kill_at: u8, wide: bool) -> String {
             &format!("sexy_oom_kill_at:-{kill_at}"),
         )
         .replace("sexy_oom_scope:-group", scope)
+        .replace(
+            "sexy_oom_zram:-no",
+            if zram {
+                "sexy_oom_zram:-yes"
+            } else {
+                "sexy_oom_zram:-no"
+            },
+        )
 }
 
 /// How far the setup got. This decides what an abort rolls back.
@@ -40,13 +49,17 @@ struct Progress<'a> {
 
 /// Create the files, start the service and wait for its confirmation.
 fn set_up<'a>(
-    mode: Mode,
-    reserve: u8,
-    kill_at: u8,
+    chosen: Options,
     wide: bool,
     paths: &'a Paths,
     done: &mut Progress<'a>,
 ) -> Result<()> {
+    let Options {
+        mode,
+        reserve,
+        kill_at,
+        zram,
+    } = chosen;
     let systemd = mode.systemd();
     create_file(&paths.bin, 0o755, |dst| {
         io::copy(&mut File::open("/proc/self/exe")?, dst)?;
@@ -61,7 +74,7 @@ fn set_up<'a>(
         let unit = systemd_unit(mode, reserve, kill_at, USER_PROGRAM);
         create_text(&paths.unit, 0o644, &unit)?;
     } else {
-        create_text(&paths.unit, 0o755, &rc_unit(reserve, kill_at, wide))?;
+        create_text(&paths.unit, 0o755, &rc_unit(reserve, kill_at, wide, zram))?;
     }
     done.created.push(&paths.unit);
     if systemd {
@@ -126,13 +139,19 @@ fn roll_back(mode: Mode, done: &Progress<'_>) -> Result<()> {
     Ok(())
 }
 
-pub fn install(mode: Mode, reserve: u8, kill_at: u8, wide: bool) -> Result<()> {
+pub fn install(chosen: Options, wide: bool) -> Result<()> {
+    let mode = chosen.mode;
     let paths = Paths::new(mode)?;
     check(mode, &paths)?;
-    eprintln!("Warning: From {kill_at}% RAM in use, suitable processes are ended automatically. Unsaved data can be lost.");
+    // zram comes first: if this machine cannot have it, nothing is installed.
+    if chosen.zram {
+        super::swap()?;
+    }
+    eprintln!("Warning: From {}% RAM in use, suitable processes are ended automatically. Unsaved data can be lost.", chosen.kill_at);
     let mut done = Progress::default();
-    if let Err(failure) = set_up(mode, reserve, kill_at, wide, &paths, &mut done) {
+    if let Err(failure) = set_up(chosen, wide, &paths, &mut done) {
         eprintln!("Start aborted: {failure}");
+        super::swap_stays();
         roll_back(mode, &done)?;
         return err("Installation rolled back. Check the service log");
     }
@@ -182,5 +201,6 @@ pub fn uninstall(systemd: bool) -> Result<()> {
         ctl(&["daemon-reload"])?;
     }
     println!("sexy-oom removed. Apps that are already running keep running.");
+    super::swap_stays();
     Ok(())
 }

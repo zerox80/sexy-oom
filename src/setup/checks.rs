@@ -66,19 +66,27 @@ pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
         if !read(&root.join("cgroup.subtree_control"))?
             .split_whitespace()
             .any(|s| s == "memory")
+            && !conf_yes("sexy_oom_enable_memory")
         {
-            let conf = fs::read_to_string("/etc/conf.d/sexy-oom").unwrap_or_default();
-            if !conf.lines().any(|l| {
-                matches!(
-                    l.trim(),
-                    "sexy_oom_enable_memory=yes" | "sexy_oom_enable_memory=\"yes\""
-                )
-            }) {
-                return err("Memory controller not active for subgroups. Check the option sexy_oom_enable_memory=yes in /etc/conf.d/sexy-oom");
-            }
+            return err("Memory controller not active for subgroups. Check the option sexy_oom_enable_memory=yes in /etc/conf.d/sexy-oom");
         }
     }
     Ok(())
+}
+
+/// Whether the settings of the `OpenRC` service switch this on.
+fn conf_yes(name: &str) -> bool {
+    let conf = fs::read_to_string("/etc/conf.d/sexy-oom").unwrap_or_default();
+    says_yes(&conf, name)
+}
+
+pub(super) fn says_yes(conf: &str, name: &str) -> bool {
+    conf.lines().any(|l| {
+        l.trim()
+            .strip_prefix(name)
+            .and_then(|rest| rest.strip_prefix('='))
+            .is_some_and(|value| matches!(value, "yes" | "\"yes\""))
+    })
 }
 
 pub(super) fn root_with_systemd(action: &str) -> Result<()> {
