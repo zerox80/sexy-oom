@@ -13,7 +13,7 @@ pub fn preview(k: &Kernel, scope: &Scope, kill_at: u8) -> Result<()> {
         "Preview only | {:.2}% RAM in use | kill line {kill_at}%",
         100.0 * (total - available) as f64 / total as f64
     );
-    let mut groups = census(&k.proc, scope, total)?;
+    let mut groups = census(k, scope, total)?;
     let mut order: Vec<_> = groups
         .iter()
         .map(|(name, group)| (group.all(), group.own, name.clone()))

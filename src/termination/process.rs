@@ -13,9 +13,11 @@ pub(super) struct Info {
     /// Only set if all four user IDs are the same.
     pub(super) uid: Option<u32>,
     pub(super) name: String,
-    /// What the process really holds: `RssAnon` + `RssShmem` + `VmSwap`. File pages
-    /// do not count, pages swapped out to zram do.
+    /// What the process maps or has swapped out: `RssAnon` + `RssShmem` + `VmSwap`.
+    /// File pages do not count, pages swapped out to zram do.
     pub(super) mem: u64,
+    /// The part of it that other processes can map as well: `RssShmem`.
+    pub(super) shared: u64,
 }
 
 pub(super) fn info(text: &str) -> Option<Info> {
@@ -49,8 +51,9 @@ pub(super) fn info(text: &str) -> Option<Info> {
         (values.next()? == "kB").then_some(n)
     };
     // Kernel threads have no Vm lines. Before Linux 4.5 RssAnon is missing.
+    let shared = bytes("RssShmem:").unwrap_or(0);
     let resident = match bytes("RssAnon:") {
-        Some(anon) => anon.checked_add(bytes("RssShmem:").unwrap_or(0))?,
+        Some(anon) => anon.checked_add(shared)?,
         None => bytes("VmRSS:")?,
     };
     let mem = resident.checked_add(bytes("VmSwap:").unwrap_or(0))?;
@@ -61,6 +64,7 @@ pub(super) fn info(text: &str) -> Option<Info> {
         uid: same.then_some(first),
         name: name.into(),
         mem,
+        shared: shared.min(mem),
     })
 }
 

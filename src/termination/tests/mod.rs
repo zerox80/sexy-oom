@@ -9,11 +9,13 @@ mod nuke;
 mod rig;
 mod scope;
 mod services;
+mod shared;
 mod signals;
 mod stall;
 mod trend;
 
 use crate::control::Mode;
+use crate::metrics::Kernel;
 use crate::termination::census::{census, Census};
 use crate::termination::scope::Scope;
 use crate::GIB;
@@ -53,8 +55,29 @@ impl Temp {
             format!("Name: {name}\nState: S (sleeping)\nUid: {uid} {uid} {uid} {uid}\n{memory}\n");
         fs::write(self.0.join(pid.to_string()).join("status"), status).unwrap();
     }
+    /// /sys is in the same folder, and no group in it has a count of the kernel
+    /// unless `charge` gave it one.
+    fn kernel(&self) -> Kernel {
+        Kernel {
+            proc: self.0.clone(),
+            sys: self.0.join("sys"),
+            run: self.0.join("run"),
+        }
+    }
     fn census(&self) -> Census {
-        census(&self.0, &app(), 16 * GIB).unwrap()
+        census(&self.kernel(), &app(), 16 * GIB).unwrap()
+    }
+    /// What the kernel charges to a group, every page once, in kB.
+    fn charge(&self, group: &str, anon: u64, shmem: u64, swap: u64) {
+        let dir = self.kernel().root().join(group.trim_start_matches('/'));
+        fs::create_dir_all(&dir).unwrap();
+        let stat = format!(
+            "anon {}\nfile 4096\nanon_thp 8192\nshmem {}\nshmem_thp 0\n",
+            anon * KB,
+            shmem * KB
+        );
+        fs::write(dir.join("memory.stat"), stat).unwrap();
+        fs::write(dir.join("memory.swap.current"), format!("{}\n", swap * KB)).unwrap();
     }
 }
 

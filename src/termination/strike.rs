@@ -27,13 +27,14 @@ fn listed(items: Vec<&str>) -> String {
 }
 
 /// One process with PID and size, several as a count with names, sum and group.
+/// In the sum memory that the processes share counts once.
 pub(super) fn describe(victims: &[Candidate]) -> String {
     if let [one] = victims {
         return one.summary();
     }
     let sum = victims
         .iter()
-        .fold(0u64, |sum, p| sum.saturating_add(p.details.mem));
+        .fold(0u64, |sum, p| sum.saturating_add(p.part));
     format!(
         "{} processes ({}, {} total in {})",
         victims.len(),

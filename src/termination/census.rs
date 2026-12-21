@@ -3,6 +3,8 @@
 use super::limits::minimum;
 use super::process::{leaf, look, Info};
 use super::scope::Scope;
+use super::shared::{charged, Tally};
+use crate::metrics::Kernel;
 use crate::size;
 use std::collections::HashMap;
 use std::fs::File;
@@ -22,6 +24,9 @@ pub(super) struct Candidate {
     pub(super) pid: u32,
     pub(super) dir: File,
     pub(super) details: Info,
+    /// Its share of what the group really holds. Less than its own size if it maps
+    /// memory together with others of the group.
+    pub(super) part: u64,
     exe: PathBuf,
     pub(super) group: String,
     score: u128,
@@ -39,17 +44,18 @@ impl Candidate {
     pub(super) fn reopen(
         proc: &Path,
         entry: &Entry,
-        group: &str,
+        (name, group): (&str, &Group),
         scope: &Scope,
         total: u64,
     ) -> Option<Self> {
         let dir = File::open(proc.join(entry.pid.to_string())).ok()?;
         let seen = look(&dir, scope, minimum(total))?;
         let (exe, adj) = seen.pick?;
-        (seen.group == group && seen.details.name == entry.name).then(|| Self {
+        (seen.group == name && seen.details.name == entry.name).then(|| Self {
             pid: entry.pid,
             dir,
             score: score(seen.details.mem, adj, total),
+            part: group.part(seen.details.mem),
             details: seen.details,
             exe,
             group: seen.group,
@@ -78,20 +84,51 @@ impl Candidate {
 /// A group with everything that runs in it. Usually that is exactly one app.
 #[derive(Default)]
 pub(super) struct Group {
-    /// Sum of the processes sexy-oom may end.
+    /// What the processes sexy-oom may end hold together.
     pub(super) own: u64,
-    /// Sum of all others: root, other users, protected programs, other groups.
+    /// The same for all others: root, other users, protected programs, other groups.
     pub(super) other: u64,
     /// The largest of them, for a readable notice.
     pub(super) lead: Option<(u64, String)>,
     pub(super) best: Option<Candidate>,
     /// All processes in the group that sexy-oom may end.
     pub(super) picks: Vec<Entry>,
+    /// Every process of the group counted in full.
+    tally: Tally,
+}
+
+fn scaled(value: u64, real: u64, sum: u64) -> u64 {
+    let part = u128::from(value) * u128::from(real) / u128::from(sum.max(1));
+    u64::try_from(part).unwrap_or(u64::MAX)
 }
 
 impl Group {
     pub(super) const fn all(&self) -> u64 {
         self.own.saturating_add(self.other)
+    }
+
+    /// The share of a process of this size in what the group really holds.
+    pub(super) fn part(&self, mem: u64) -> u64 {
+        scaled(mem, self.all(), self.tally.sum()).min(mem)
+    }
+
+    /// Up to here every process counted in full. Memory that several of them map
+    /// was counted several times that way. Bring both sums down to what the group
+    /// really holds. A group where that cannot change much is left as it is.
+    fn settle(&mut self, root: &Path, name: &str, floor: u64) {
+        if self.tally.doubt() < floor {
+            return;
+        }
+        let (real, sum) = (self.tally.real(charged(root, name)), self.all());
+        if real >= sum {
+            return;
+        }
+        self.own = scaled(self.own, real, sum);
+        self.other = real - self.own;
+        let part = self.best.as_ref().map(|p| self.part(p.details.mem));
+        if let (Some(best), Some(part)) = (&mut self.best, part) {
+            best.part = part;
+        }
     }
 }
 
@@ -102,9 +139,10 @@ pub(super) type Totals = HashMap<String, u64>;
 /// Count all processes once and sort them by group. In a group the process wins
 /// that the kernel would take first as well: memory plus `oom_score_adj`.
 /// This way a browser ranks its own tabs ahead of the main process.
-pub(super) fn census(proc: &Path, scope: &Scope, total: u64) -> io::Result<Census> {
+/// Memory that several processes of a group map counts once for the group.
+pub(super) fn census(k: &Kernel, scope: &Scope, total: u64) -> io::Result<Census> {
     let mut groups = Census::new();
-    for entry in fs::read_dir(proc)?.flatten() {
+    for entry in fs::read_dir(&k.proc)?.flatten() {
         let Some(pid) = entry
             .file_name()
             .to_str()
@@ -119,6 +157,7 @@ pub(super) fn census(proc: &Path, scope: &Scope, total: u64) -> io::Result<Censu
             continue;
         };
         let group = groups.entry(seen.group.clone()).or_default();
+        group.tally.add(&seen.details);
         // PID 1 and the guard itself count too, but are never candidates.
         let Some((exe, adj)) = seen.pick.filter(|_| pid > 1 && pid != process::id()) else {
             group.other = group.other.saturating_add(seen.details.mem);
@@ -145,11 +184,16 @@ pub(super) fn census(proc: &Path, scope: &Scope, total: u64) -> io::Result<Censu
         group.best = Some(Candidate {
             pid,
             dir,
+            part: seen.details.mem,
             details: seen.details,
             exe,
             group: seen.group,
             score: weight,
         });
+    }
+    let root = k.root();
+    for (name, group) in &mut groups {
+        group.settle(&root, name, minimum(total));
     }
     Ok(groups)
 }

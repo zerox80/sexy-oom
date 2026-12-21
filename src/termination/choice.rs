@@ -59,7 +59,8 @@ pub(super) fn choose<'a>(group: &'a Group, demand: &Demand<'_>) -> Vec<&'a Entry
         }
         if grows || chosen.len() < least || covered < demand.need {
             chosen.push(entry);
-            covered = covered.saturating_add(entry.mem);
+            // What a process shares with the others does not become free with it.
+            covered = covered.saturating_add(group.part(entry.mem));
         }
     }
     chosen

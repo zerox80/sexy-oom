@@ -48,7 +48,7 @@ impl Watch {
         };
         if !wait.is_zero() {
             sleep(wait);
-            *groups = census(&k.proc, scope, level.total)?;
+            *groups = census(k, scope, level.total)?;
         }
         let ms = clock.elapsed().saturating_sub(then).as_millis();
         let ms = u64::try_from(ms).unwrap_or(u64::MAX);
@@ -114,7 +114,7 @@ impl Watch {
         urgent: bool,
     ) -> Result<bool> {
         let now = clock.elapsed();
-        let mut groups = census(&k.proc, scope, total)?;
+        let mut groups = census(k, scope, total)?;
         let mut verdict = decide(
             &groups,
             self.history.front().map(|(_, look)| &look.groups),
