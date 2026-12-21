@@ -6,13 +6,12 @@ use super::guard::Guard;
 use super::mode::Mode;
 use super::notify::{desktop_note, notify};
 use super::relay::Relay;
-use super::state::State;
+use super::state::{alive, State};
 use super::target::Target;
 use super::STARTED;
 use crate::metrics::Kernel;
 use crate::{err, metrics, policy, size, termination, Result};
 use soft::Soft;
-use std::path::Path;
 use std::sync::atomic::Ordering;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -30,10 +29,10 @@ fn scope_for(k: &Kernel, mode: Mode, wide: bool, target: &Target) -> Result<term
 }
 
 /// Take back the limit of an earlier instance. If that one still runs, do not start.
-fn take_over(target: &Target) -> Result<()> {
+fn take_over(k: &Kernel, target: &Target) -> Result<()> {
     if let Some(state) = State::load(&target.state)? {
-        if Path::new(&format!("/proc/{}/exe", state.pid)).exists() && state.pid != process::id() {
-            return err("Check the old instance, its process ID is still active");
+        if state.pid != process::id() && alive(k, &state) {
+            return err(format!("sexy-oom already runs as process {}", state.pid));
         }
         target.restore()?;
     }
@@ -95,7 +94,7 @@ pub fn serve(mode: Mode, reserve: u8, kill_at: u8, wide: bool) -> Result<()> {
     let scope = scope_for(&kernel, mode, wide, &target)?;
     let mut watch = termination::Watch::new(kill_at);
     let rate = policy::fill_rate(metrics::cores());
-    take_over(&target)?;
+    take_over(&kernel, &target)?;
     if let Err(e) = termination::pin_memory() {
         eprintln!("Own memory stays swappable: {e}");
     }

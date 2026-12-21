@@ -87,10 +87,16 @@ pub(super) struct Look {
     pub(super) pick: Option<(PathBuf, u32)>,
 }
 
+/// The path to an opened process directory. After PID reuse this descriptor cannot
+/// point to a new process. The path goes through the /proc of this very process,
+/// always the real one, whatever `Kernel` points to: the descriptor belongs here.
+pub(super) fn opened(dir: &File) -> PathBuf {
+    PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
+}
+
 pub(super) fn look(dir: &File, scope: &Scope, min: u64) -> Option<Look> {
-    // All checks use the same opened directory. After PID reuse
-    // this descriptor cannot point to a new process.
-    let root = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
+    // All checks use the same opened directory.
+    let root = opened(dir);
     let cgroups = read(&root.join("cgroup")).ok()?;
     let group = group_of(&cgroups)?.to_owned();
     let details = info(&read(&root.join("status")).ok()?)?;

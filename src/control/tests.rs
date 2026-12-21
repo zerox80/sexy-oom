@@ -81,7 +81,7 @@ fn recovery_during_change() {
     for v in ["100", "200"] {
         let t = Temp::new();
         let target = target(&t);
-        t.put("state", "sexy-oom.apps 10 5 200 100");
+        t.put("state", "sexy-oom.apps 10 5 200 100 90");
         t.put("apps/memory.high", v);
         target.restore().unwrap();
         assert_eq!(read(&target.path.join("memory.high")).unwrap(), "max");
@@ -94,21 +94,52 @@ fn reject_corrupt_state() {
     let target = target(&t);
     for text in [
         "",
-        "other 10 3 100 max",
-        "sexy-oom.apps 110 3 100 max",
-        "sexy-oom.apps 10 0 100 max",
-        "sexy-oom.apps 10 1 4 broken",
+        "other 10 3 100 max 90",
+        "sexy-oom.apps 110 3 100 max 90",
+        "sexy-oom.apps 10 0 100 max 90",
+        "sexy-oom.apps 10 1 4 broken 90",
+        "sexy-oom.apps 10 3 100 max",
         "sexy-oom.apps 10 3 100 max 50",
         "sexy-oom.apps 10 3 100 max 90 extra",
     ] {
         t.put("state", text);
-        assert!(State::load(&target.state).is_err());
+        assert!(State::load(&target.state).is_err(), "{text}");
     }
-    // Runtime data of sexy-oom 2.1 without a kill line stays readable.
-    t.put("state", "sexy-oom.apps 10 3 100 max");
-    assert_eq!(State::load(&target.state).unwrap().unwrap().kill_at, 90);
     t.put("state", "sexy-oom.apps 20 3 100 max 85");
     assert_eq!(State::load(&target.state).unwrap().unwrap().kill_at, 85);
+}
+
+#[test]
+fn user_service_is_recognised_only_while_it_runs() {
+    let t = Temp::new();
+    let k = t.kernel();
+    let target = target(&t);
+    t.put("state", "sexy-oom.apps 10 4242 100 max 90");
+    let s = State::load(&target.state).unwrap().unwrap();
+    // The file belongs to the user who wrote it, and so must the process.
+    assert_eq!(s.owner, control::uid().unwrap());
+    assert!(!control::alive(&k, &s));
+    // A reused process ID: another program has it now.
+    t.put("proc/4242/comm", "bash\n");
+    assert!(!control::alive(&k, &s));
+    t.put("proc/4242/comm", "sexy-oom\n");
+    assert!(control::alive(&k, &s));
+    // The same name, but not the user of the file.
+    let foreign = State {
+        owner: s.owner + 1,
+        ..s
+    };
+    assert!(!control::alive(&k, &foreign));
+}
+
+#[test]
+fn needs_systemd_247_or_newer() {
+    for recent in ["247", "255.4-1-arch", "256~rc1", "257 (257.1-1)"] {
+        assert!(control::check_version(recent).is_ok(), "{recent}");
+    }
+    for old in ["246", "246.13", "", "unknown"] {
+        assert!(control::check_version(old).is_err(), "{old}");
+    }
 }
 
 #[test]

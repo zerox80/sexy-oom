@@ -8,7 +8,7 @@ use crate::metrics::Kernel;
 use crate::{err, read, termination, Result};
 use std::fs::OpenOptions;
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::thread::sleep;
 use std::time::Duration;
 use std::{fs, process};
@@ -24,7 +24,7 @@ impl Target {
     pub fn new(k: &Kernel, mode: Mode) -> Result<Self> {
         if mode.systemd() {
             user_only()?;
-        } else if uid()? != 0 || Path::new("/run/systemd/system").is_dir() {
+        } else if uid()? != 0 || k.systemd() {
             return err("Use OpenRC control only as an OpenRC service");
         }
         Ok(Self {
@@ -77,6 +77,7 @@ impl Target {
                 high,
                 previous: expected,
                 kill_at: self.kill_at,
+                owner: uid()?,
             };
             s.save(&self.state)?;
             self.set(&high.to_string())?;

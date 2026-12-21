@@ -1,9 +1,10 @@
 //! Find running user services and ask them to end.
 
+use super::process::opened;
 use super::syscall::{signal, Signal};
 use crate::metrics::Kernel;
 use std::fs::File;
-use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::{fs, process};
 
@@ -11,6 +12,14 @@ use std::{fs, process};
 pub(super) fn user_service(cmdline: &[u8]) -> bool {
     let mut args = cmdline.split(|b| *b == 0).skip(1);
     args.next() == Some(b"_serve".as_slice()) && args.next().is_some_and(|group| group != b"system")
+}
+
+/// The program file of a process is `program`, also after it was replaced or deleted.
+/// Compared as bytes, so a path that is not UTF-8 counts the same way.
+pub(super) fn same_program(exe: &Path, program: &Path) -> bool {
+    let program = program.as_os_str().as_bytes();
+    let exe = exe.as_os_str().as_bytes();
+    exe == program || exe.strip_suffix(b" (deleted)") == Some(program)
 }
 
 /// All processes except this one that run from exactly this program file.
@@ -30,13 +39,7 @@ fn running(k: &Kernel, program: &Path) -> Vec<File> {
         let Ok(dir) = File::open(entry.path()) else {
             continue;
         };
-        let exe = fs::read_link(format!("/proc/self/fd/{}/exe", dir.as_raw_fd()));
-        if exe.is_ok_and(|exe| {
-            exe == program
-                || exe
-                    .to_str()
-                    .is_some_and(|e| e.strip_suffix(" (deleted)") == program.to_str())
-        }) {
+        if fs::read_link(opened(&dir).join("exe")).is_ok_and(|exe| same_program(&exe, program)) {
             found.push(dir);
         }
     }
@@ -54,8 +57,7 @@ pub fn stop_user_services(k: &Kernel, program: &Path) -> usize {
     running(k, program)
         .iter()
         .filter(|dir| {
-            fs::read(format!("/proc/self/fd/{}/cmdline", dir.as_raw_fd()))
-                .is_ok_and(|cmdline| user_service(&cmdline))
+            fs::read(opened(dir).join("cmdline")).is_ok_and(|cmdline| user_service(&cmdline))
                 && signal(dir, Signal::Term).is_ok()
         })
         .count()

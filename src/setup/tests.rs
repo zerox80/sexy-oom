@@ -2,7 +2,7 @@
 
 use super::checks::says_yes;
 use super::units::{system_unit, systemd_unit, SYSTEM_BIN, USER_PROGRAM};
-use super::user::rc_unit;
+use super::user::{rc_unit, with_default};
 use crate::control;
 use crate::control::Mode;
 use crate::policy::DEFAULT_RESERVE;
@@ -70,7 +70,7 @@ fn the_system_service_can_set_up_zram_before_it_starts() {
 
 #[test]
 fn the_openrc_script_takes_the_chosen_values_as_defaults() {
-    let text = rc_unit(20, 85, true, true);
+    let text = rc_unit(20, 85, true, true).unwrap();
     assert!([
         "sexy_oom_reserve:-20}",
         "sexy_oom_kill_at:-85}",
@@ -79,8 +79,26 @@ fn the_openrc_script_takes_the_chosen_values_as_defaults() {
     .iter()
     .all(|chosen| text.contains(chosen)));
     assert!(text.contains("sexy_oom_zram:-yes}") && !text.contains("sexy_oom_zram:-no"));
-    let plain = rc_unit(15, 90, false, false);
+    let plain = rc_unit(15, 90, false, false).unwrap();
     assert_eq!(plain, include_str!("../../openrc/sexy-oom"));
+}
+
+#[test]
+// These are defaults of the shell, not arguments for format!.
+#[allow(clippy::literal_string_with_formatting_args)]
+fn a_default_is_replaced_whatever_it_was() {
+    let script = "a=\"${x:-15} ${xy:-1}\"\nb=${y:-no}\n";
+    assert_eq!(
+        with_default(script, "x", "20").unwrap(),
+        "a=\"${x:-20} ${xy:-1}\"\nb=${y:-no}\n"
+    );
+    assert_eq!(
+        with_default(script, "y", "yes").unwrap(),
+        "a=\"${x:-15} ${xy:-1}\"\nb=${y:-yes}\n"
+    );
+    // A variable the script does not have is an error, not a script left as it was.
+    assert!(with_default(script, "z", "1").is_err());
+    assert!(with_default("${x:-15", "x", "20").is_err());
 }
 
 #[test]

@@ -27,12 +27,12 @@ pub struct Scope {
 fn session_app<'a>(parts: impl Iterator<Item = &'a str>) -> bool {
     let mut app = false;
     for (depth, unit) in parts.enumerate() {
-        if unit == "init.scope" || unit.starts_with("session-") && unit.ends_with(".scope") {
+        if unit == "init.scope" || (unit.starts_with("session-") && unit.ends_with(".scope")) {
             return false;
         }
-        app |= depth == 0 && matches!(unit, "app.slice" | "background.slice")
+        app |= (depth == 0 && matches!(unit, "app.slice" | "background.slice"))
             || unit.ends_with(".scope")
-            || unit.starts_with("app-") && unit.ends_with(".service");
+            || (unit.starts_with("app-") && unit.ends_with(".service"));
     }
     app
 }

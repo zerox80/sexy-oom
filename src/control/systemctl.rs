@@ -37,6 +37,20 @@ pub fn sys(args: &[&str]) -> Result<String> {
     systemctl(false, args)
 }
 
+/// Refuse a systemd older than 247. `version` is what `systemctl show -p Version --value`
+/// says, for example `255.4-1-arch` or `256~rc1`.
+pub fn check_version(version: &str) -> Result<()> {
+    let major = version
+        .split(|c: char| !c.is_ascii_digit())
+        .next()
+        .and_then(|s| s.parse::<u32>().ok())
+        .unwrap_or(0);
+    if major < 247 {
+        return err("systemd 247 or newer required");
+    }
+    Ok(())
+}
+
 /// Logged-in users with their own systemd instance as (UID, GID).
 pub fn sessions() -> Vec<(u32, u32)> {
     let mut list = Vec::new();

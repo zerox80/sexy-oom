@@ -109,12 +109,8 @@ pub fn dispatch() -> Result<()> {
         Some("_serve") if args.len() == 2 && args.first().is_some_and(|a| a == "system") => {
             control::serve_system(termination::kill_at(arg(1)?)?)
         }
-        Some("_serve") if (2..=4).contains(&args.len()) => {
-            // Units from sexy-oom 2.1 do not pass a kill line.
-            let kill_at = match args.get(2) {
-                Some(_) => termination::kill_at(arg(2)?)?,
-                None => DEFAULT_KILL_AT,
-            };
+        Some("_serve") if (3..=4).contains(&args.len()) => {
+            let kill_at = termination::kill_at(arg(2)?)?;
             let wide = match args.get(3).and_then(|a| a.to_str()) {
                 None | Some("group") => false,
                 Some("system") => true,

@@ -6,37 +6,30 @@ use super::openrc::rc;
 use super::units::{systemd_unit, MARKER, PRIVATE_UNIT, RC_UNIT, SERVICE, USER_PROGRAM};
 use crate::cli::Options;
 use crate::control::{ctl, Mode, State};
+use crate::metrics::Kernel;
 use crate::{control, err, read, Result};
 use std::fs::File;
 use std::path::PathBuf;
 use std::time::Duration;
 use std::{fs, io};
 
+/// Put `value` as the default into `${name:-...}` of the script, whatever the default
+/// was before. A script without that variable is an error, not a silent no-op.
+pub(super) fn with_default(script: &str, name: &str, value: &str) -> Result<String> {
+    let open = format!("${{{name}:-");
+    let missing = || format!("The OpenRC script has no default for {name}");
+    let (head, rest) = script.split_once(&open).ok_or_else(missing)?;
+    let (_, tail) = rest.split_once('}').ok_or_else(missing)?;
+    Ok(format!("{head}{open}{value}}}{tail}"))
+}
+
 /// The `OpenRC` script with the chosen values as defaults.
-pub(super) fn rc_unit(reserve: u8, kill_at: u8, wide: bool, zram: bool) -> String {
-    let scope = if wide {
-        "sexy_oom_scope:-system"
-    } else {
-        "sexy_oom_scope:-group"
-    };
-    RC_UNIT
-        .replace(
-            "sexy_oom_reserve:-15",
-            &format!("sexy_oom_reserve:-{reserve}"),
-        )
-        .replace(
-            "sexy_oom_kill_at:-90",
-            &format!("sexy_oom_kill_at:-{kill_at}"),
-        )
-        .replace("sexy_oom_scope:-group", scope)
-        .replace(
-            "sexy_oom_zram:-no",
-            if zram {
-                "sexy_oom_zram:-yes"
-            } else {
-                "sexy_oom_zram:-no"
-            },
-        )
+pub(super) fn rc_unit(reserve: u8, kill_at: u8, wide: bool, zram: bool) -> Result<String> {
+    let script = with_default(RC_UNIT, "sexy_oom_reserve", &reserve.to_string())?;
+    let script = with_default(&script, "sexy_oom_kill_at", &kill_at.to_string())?;
+    let scope = if wide { "system" } else { "group" };
+    let script = with_default(&script, "sexy_oom_scope", scope)?;
+    with_default(&script, "sexy_oom_zram", if zram { "yes" } else { "no" })
 }
 
 /// How far the setup got. This decides what an abort rolls back.
@@ -74,7 +67,7 @@ fn set_up<'a>(
         let unit = systemd_unit(mode, reserve, kill_at, USER_PROGRAM);
         create_text(&paths.unit, 0o644, &unit)?;
     } else {
-        create_text(&paths.unit, 0o755, &rc_unit(reserve, kill_at, wide, zram))?;
+        create_text(&paths.unit, 0o755, &rc_unit(reserve, kill_at, wide, zram)?)?;
     }
     done.created.push(&paths.unit);
     if systemd {
@@ -86,9 +79,10 @@ fn set_up<'a>(
         done.started = true;
     }
     let state = control::state_path(systemd)?;
+    let kernel = Kernel::default();
     for _ in 0..50 {
         if let Some(s) = State::load(&state)? {
-            if s.mode == mode && control::active(&s) {
+            if s.mode == mode && control::active(&kernel, &s) {
                 done.enabling = true;
                 if systemd {
                     ctl(&["enable", SERVICE])?;

@@ -1,7 +1,7 @@
 //! Target paths and safe creation of the files.
 
 use super::units::SERVICE;
-use crate::control::{uid, user_only, Mode};
+use crate::control::{systemd, uid, user_only, Mode};
 use crate::{err, Result};
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -21,8 +21,7 @@ impl Paths {
             if uid()? != 0 {
                 return err("OpenRC installation needs administrator rights");
             }
-            if Path::new("/run/systemd/system").is_dir() || !Path::new("/sbin/openrc-run").exists()
-            {
+            if systemd() || !Path::new("/sbin/openrc-run").exists() {
                 return err("No OpenRC system found");
             }
             return Ok(Self {

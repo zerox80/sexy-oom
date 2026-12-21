@@ -1,6 +1,6 @@
 //! The individual sections of the status output.
 
-use super::zram_hint;
+use super::{zram_hint, Manager};
 use crate::control::Mode;
 use crate::metrics::{Kernel, Psi, Sample};
 use crate::policy::plan;
@@ -73,7 +73,7 @@ pub(super) fn swaps(s: &Sample) {
 }
 
 /// Whether zram is preferred and has headroom, plus hints about zram and zswap.
-pub(super) fn zram(s: &Sample, distro: &str, manager: &str) {
+pub(super) fn zram(k: &Kernel, s: &Sample, distro: &str, manager: Option<Manager>) {
     let z = metrics::zram_ok(s.swaps.as_deref(), policy::step_limit(s.total));
     println!(
         "zram       {}",
@@ -83,19 +83,18 @@ pub(super) fn zram(s: &Sample, distro: &str, manager: &str) {
         .as_ref()
         .is_some_and(|list| !list.iter().any(|d| d.zram))
     {
-        let install = match manager {
-            "systemd" => Some("sudo sexy-oom install-system --zram"),
-            "OpenRC" => Some("sexy-oom install-openrc --zram"),
-            _ => None,
-        };
-        if let Some(install) = install {
+        if let Some(manager) = manager {
+            let install = match manager {
+                Manager::Systemd => "sudo sexy-oom install-system --zram",
+                Manager::OpenRc => "sexy-oom install-openrc --zram",
+            };
             println!("Hint       No zram swap. An installation with {install} sets one up.");
-        }
-        if let Some(hint) = zram_hint(distro, manager) {
-            println!("Hint       For zram, please check {hint}.");
+            if let Some(hint) = zram_hint(distro, manager) {
+                println!("Hint       For zram, please check {hint}.");
+            }
         }
     }
-    if read(Path::new("/sys/module/zswap/parameters/enabled"))
+    if read(&k.sys.join("module/zswap/parameters/enabled"))
         .is_ok_and(|v| matches!(v.as_str(), "Y" | "1" | "y"))
     {
         println!("zswap      additional swap cache active");

@@ -2,13 +2,12 @@
 
 mod lines;
 
-use crate::control::{active, alive, current_state, systemd, Mode};
+use crate::control::{active, alive, current_state, Mode};
 use crate::metrics::Kernel;
 use crate::policy::{percent, DEFAULT_RESERVE};
 use crate::termination::DEFAULT_KILL_AT;
 use crate::{control, size, Result};
 use std::fs;
-use std::path::Path;
 
 pub fn distribution(text: &str) -> &str {
     text.lines()
@@ -23,29 +22,57 @@ pub fn distribution(text: &str) -> &str {
         .unwrap_or("linux")
 }
 
-pub fn zram_hint(id: &str, manager: &str) -> Option<&'static str> {
+/// The service managers sexy-oom can be installed with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Manager {
+    Systemd,
+    OpenRc,
+}
+
+impl Manager {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Systemd => "systemd",
+            Self::OpenRc => "OpenRC",
+        }
+    }
+}
+
+pub fn zram_hint(id: &str, manager: Manager) -> Option<&'static str> {
     match (id, manager) {
-        ("fedora", "systemd") => Some("zram-generator-defaults"),
-        ("arch", "systemd") => Some("zram-generator and /etc/systemd/zram-generator.conf"),
-        ("gentoo", "OpenRC") => Some("sys-block/zram-init and /etc/conf.d/zram-init"),
+        ("fedora", Manager::Systemd) => Some("zram-generator-defaults"),
+        ("arch", Manager::Systemd) => Some("zram-generator and /etc/systemd/zram-generator.conf"),
+        ("gentoo", Manager::OpenRc) => Some("sys-block/zram-init and /etc/conf.d/zram-init"),
         _ => None,
     }
 }
 
-fn manager() -> &'static str {
-    if systemd() {
-        "systemd"
-    } else if Path::new("/run/openrc/softlevel").exists() {
-        "OpenRC"
+fn manager(k: &Kernel) -> Option<Manager> {
+    if k.systemd() {
+        Some(Manager::Systemd)
+    } else if k.run.join("openrc/softlevel").exists() {
+        Some(Manager::OpenRc)
     } else {
-        "no supported service manager detected"
+        None
     }
+}
+
+/// The state of the own service: the user service, or the `OpenRC` service.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Service {
+    /// Running, and its soft limit is set.
+    Active,
+    /// Running, but its soft limit is not set right now. Ending processes at the kill
+    /// line keeps working anyway.
+    Paused,
+    /// Not running, or not confirmed.
+    Inactive,
 }
 
 /// The lines for the two services. `own` means: there is a service of its own here,
 /// `service` is its state.
-fn services(wide: bool, own: bool, service: &'static str) {
-    let system = match (wide, systemd()) {
+fn services(systemd: bool, wide: bool, own: bool, service: Service) {
+    let system = match (wide, systemd) {
         (true, _) => "active | also ends processes of root and other users",
         (false, true) => "not set up | to set up: sudo sexy-oom install-system",
         (false, false) => "not set up | to set up: sexy-oom install-openrc --system",
@@ -54,17 +81,18 @@ fn services(wide: bool, own: bool, service: &'static str) {
     if !own {
         return;
     }
-    let part = match (wide, systemd(), service) {
-        (true, true, "active") => "active | soft limit and desktop notices",
-        (true, false, "active") => "active | soft limit for sexy-oom.apps",
-        (false, true, "active") => "active | ends your own apps only",
-        (false, false, "active") => "active | ends only programs in sexy-oom.apps",
-        (true, true, "inactive or not confirmed") => {
+    let part = match (service, wide, systemd) {
+        (Service::Active, true, true) => "active | soft limit and desktop notices",
+        (Service::Active, true, false) => "active | soft limit for sexy-oom.apps",
+        (Service::Active, false, true) => "active | ends your own apps only",
+        (Service::Active, false, false) => "active | ends only programs in sexy-oom.apps",
+        (Service::Paused, ..) => "active, soft limit paused",
+        (Service::Inactive, true, true) => {
             "inactive | without it the soft limit and desktop notices are missing"
         }
-        _ => service,
+        (Service::Inactive, ..) => "inactive or not confirmed",
     };
-    let label = if systemd() { "User" } else { "Service" };
+    let label = if systemd { "User" } else { "Service" };
     println!("{label:<10} {part}");
 }
 
@@ -72,10 +100,11 @@ pub fn status() -> Result<()> {
     let kernel = Kernel::default();
     let release = fs::read_to_string("/etc/os-release").unwrap_or_default();
     let distro = distribution(&release);
-    let manager = manager();
+    let manager = manager(&kernel);
+    let systemd = manager == Some(Manager::Systemd);
     let guard = control::Guard::alive(&kernel);
     // Under systemd, root has no user service of its own. The system service counts there.
-    let own = !(systemd() && control::uid()? == 0);
+    let own = !(systemd && control::uid()? == 0);
     let state = if own {
         current_state().unwrap_or_else(|e| {
             eprintln!("Runtime data: {e}");
@@ -85,7 +114,7 @@ pub fn status() -> Result<()> {
         None
     };
     let mode = state.as_ref().map_or_else(
-        || if systemd() { Mode::Apps } else { Mode::OpenRc },
+        || if systemd { Mode::Apps } else { Mode::OpenRc },
         |s| s.mode,
     );
     let reserve = state.as_ref().map_or(DEFAULT_RESERVE, |s| s.reserve);
@@ -102,17 +131,16 @@ pub fn status() -> Result<()> {
     };
     let s = kernel.sample(g.as_deref())?;
     let goal = percent(s.total, reserve);
-    let service = if state.as_ref().is_some_and(active) {
-        "active"
-    } else if state.as_ref().is_some_and(alive) {
-        // Ending processes at the kill line keeps working anyway.
-        "active, soft limit paused"
-    } else {
-        "inactive or not confirmed"
+    let running = state.as_ref().filter(|s| alive(&kernel, s));
+    let service = match running {
+        Some(s) if active(&kernel, s) => Service::Active,
+        Some(_) => Service::Paused,
+        None => Service::Inactive,
     };
-    services(guard.is_some(), own, service);
+    services(systemd, guard.is_some(), own, service);
     println!(
-        "System     {distro} | {manager} | {}",
+        "System     {distro} | {} | {}",
+        manager.map_or("no supported service manager detected", Manager::name),
         std::env::consts::ARCH
     );
     println!(
@@ -130,7 +158,7 @@ pub fn status() -> Result<()> {
         println!("Target     {reserve}% = {} | {diff}", size(goal));
     }
     let used = 100.0 * (s.total - s.avail) as f64 / s.total as f64;
-    if guard.is_some() || state.as_ref().is_some_and(alive) {
+    if guard.is_some() || running.is_some() {
         println!(
             "Kill       at {kill_at}% RAM in use | now {used:.2}% | SIGTERM, then SIGKILL if needed"
         );
@@ -142,7 +170,7 @@ pub fn status() -> Result<()> {
         lines::apps(g, mode, &s)?;
     }
     lines::swaps(&s);
-    lines::zram(&s, distro, manager);
+    lines::zram(&kernel, &s, distro, manager);
     if let Some(g) = &g {
         lines::regulation(&kernel, g, &s, reserve, kill_at);
     }

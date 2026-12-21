@@ -2,11 +2,10 @@
 
 use super::files::Paths;
 use super::units::SERVICE;
-use crate::control::{ctl, uid, Mode};
+use crate::control::{check_version, ctl, systemd, uid, Mode, State};
 use crate::metrics::Kernel;
 use crate::{control, err, read, Result};
 use std::fs;
-use std::path::Path;
 
 pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
     crate::termination::check_support()?;
@@ -23,19 +22,23 @@ pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
     if !root.join("cgroup.controllers").is_file() {
         return err("No cgroup v2 hierarchy under /sys/fs/cgroup");
     }
-    if control::state_path(mode.systemd())?.exists() {
-        return err("sexy-oom is already running or was not stopped cleanly");
+    let state = control::state_path(mode.systemd())?;
+    if state.exists() {
+        let running = State::load(&state)
+            .ok()
+            .flatten()
+            .filter(|s| control::alive(&kernel, s));
+        return err(match running {
+            Some(s) => format!("sexy-oom already runs as process {}", s.pid),
+            None => format!(
+                "sexy-oom was not stopped cleanly. To take back its soft limit and remove {}, run: sexy-oom _reset {}",
+                state.display(),
+                mode.name()
+            ),
+        });
     }
     if mode.systemd() {
-        let v = ctl(&["show", "-p", "Version", "--value"])?;
-        let major = v
-            .split(|c: char| !c.is_ascii_digit())
-            .next()
-            .and_then(|s| s.parse::<u32>().ok())
-            .unwrap_or(0);
-        if major < 247 {
-            return err("systemd 247 or newer required");
-        }
+        check_version(&ctl(&["show", "-p", "Version", "--value"])?)?;
         for op in ["list-units", "list-unit-files"] {
             let entries = ctl(&[op, "--all", "--plain", "--no-legend"])?;
             if entries
@@ -93,7 +96,7 @@ pub(super) fn root_with_systemd(action: &str) -> Result<()> {
             "{action} needs administrator rights, so run it with sudo"
         ));
     }
-    if !Path::new("/run/systemd/system").is_dir() {
+    if !systemd() {
         return err("No systemd found. Use install-openrc on OpenRC");
     }
     Ok(())

@@ -1,7 +1,7 @@
 //! Tests for options and display.
 
 use super::options::{options, Options};
-use super::status::{distribution, zram_hint};
+use super::status::{distribution, zram_hint, Manager};
 use crate::control::Mode;
 use crate::policy;
 use crate::policy::{reserve, DEFAULT_RESERVE};
@@ -99,8 +99,14 @@ fn distro_specific_zram_help() {
     assert_eq!(distribution("VERSION_ID=42\nID=\"fedora\"\n"), "fedora");
     assert_eq!(distribution("ID='arch'"), "arch");
     assert_eq!(distribution("ID=gentoo"), "gentoo");
-    assert!(zram_hint("fedora", "systemd").unwrap().contains("defaults"));
-    assert!(zram_hint("arch", "systemd").unwrap().contains(".conf"));
-    assert!(zram_hint("gentoo", "OpenRC").unwrap().contains("zram-init"));
-    assert!(zram_hint("gentoo", "systemd").is_none());
+    assert!(zram_hint("fedora", Manager::Systemd)
+        .unwrap()
+        .contains("defaults"));
+    assert!(zram_hint("arch", Manager::Systemd)
+        .unwrap()
+        .contains(".conf"));
+    assert!(zram_hint("gentoo", Manager::OpenRc)
+        .unwrap()
+        .contains("zram-init"));
+    assert!(zram_hint("gentoo", Manager::Systemd).is_none());
 }
