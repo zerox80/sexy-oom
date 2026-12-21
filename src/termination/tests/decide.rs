@@ -100,7 +100,7 @@ fn foreign_cause_spares_own_apps() {
     );
     assert!(blocked_text(&groups, tab, other, &app()).contains("cc1plus in vte-spawn-1.scope"));
     // The system service sees the same machine and may end the build.
-    let system = census(&t.0, &Scope::system(false), 16 * GIB).unwrap();
+    let system = census(&t.kernel(), &Scope::system(false), 16 * GIB).unwrap();
     assert_eq!(system[tab].other, 5000 * KB); // only the shell
     for urgent in [false, true] {
         assert_eq!(
@@ -137,7 +137,7 @@ fn system_service_ends_root_and_foreign_processes() {
         -1000,
     );
     t.item(1, "systemd", 500_000, "/init.scope", 0, 0);
-    let groups = census(&t.0, &Scope::system(false), 16 * GIB).unwrap();
+    let groups = census(&t.kernel(), &Scope::system(false), 16 * GIB).unwrap();
     assert_eq!((groups[db].own, groups[db].other), (2_000_000 * KB, 0));
     assert_eq!(groups[vm].own, 6_000_000 * KB);
     // Session, protected services, negative oom_score_adj and PID 1 stay off limits.

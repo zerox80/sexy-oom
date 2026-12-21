@@ -184,6 +184,8 @@ case $BOOT in
 [Unit]
 Description=Stand-in for the setup service of zram-generator
 DefaultDependencies=no
+# zramctl waits until udev knows the new device, so udev has to run by then.
+After=systemd-udevd.service
 Before=dev-zram0.swap
 
 [Service]
@@ -211,6 +213,8 @@ UNIT
     say "  after a restart, with a zram swap that belongs to swap.target:"
     check "the system service is active" wait_for 30 systemctl is-active sexy-oom
     show systemctl --no-pager --plain list-units 'dev-zram0.swap' 'vmtest-zram.service' 'sexy-oom.service'
+    # If the stand-in itself failed, the checks below say nothing about sexy-oom.
+    systemctl is-failed --quiet vmtest-zram.service && show journalctl -b -u vmtest-zram.service -o cat --no-pager
     check "that swap is active: 2 GiB, priority 5, one device, not named by sexy-oom" foreign
     check "the log of this boot says that the swap was left alone" left_alone
     check "the kernel values are untouched" untuned

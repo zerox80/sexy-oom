@@ -135,7 +135,7 @@ impl Watch {
         let victims: Vec<Candidate> = choose(group, &demand)
             .into_iter()
             .filter_map(|entry| {
-                Candidate::reopen(&k.proc, entry, &target.group, scope, level.total)
+                Candidate::reopen(&k.proc, entry, (&target.group, group), scope, level.total)
             })
             .collect();
         let victims = term(victims)?;

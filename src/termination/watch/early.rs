@@ -85,7 +85,7 @@ impl Watch {
         {
             return Ok(false);
         }
-        let Ok(groups) = census(&k.proc, scope, total) else {
+        let Ok(groups) = census(k, scope, total) else {
             return Ok(false);
         };
         self.counted = Some(now);

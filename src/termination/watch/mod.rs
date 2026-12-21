@@ -88,7 +88,7 @@ impl Watch {
             return;
         }
         self.snap_after = now + SNAPSHOT;
-        if let Ok(groups) = census(&k.proc, scope, total) {
+        if let Ok(groups) = census(k, scope, total) {
             if self.history.len() == SNAPSHOTS {
                 self.history.pop_front();
             }

@@ -14,6 +14,7 @@ mod process;
 mod protect;
 mod scope;
 mod services;
+mod shared;
 mod snapshot;
 mod stall;
 mod strike;
