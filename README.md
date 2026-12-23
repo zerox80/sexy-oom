@@ -127,6 +127,14 @@ An existing installation is not overwritten. To update, remove it with the insta
 
 ## 2. Choose the right service
 
+The easiest way is the installer. Start it as your normal user in the source folder or next to the `sexy-oom` file of a release archive. It asks for `sudo` or `doas` itself where it needs it.
+
+```bash
+./install.sh
+```
+
+It asks step by step which of the forms below you want and with which options. It also updates an existing installation, changes its settings, pauses, removes and shows status, preview and log. In the source folder it builds the program first. An update keeps your settings, and if the new version cannot be installed, the old one is put back. The commands behind it are described below.
+
 | System | Installation in the project folder | What is covered? |
 | --- | --- | --- |
 | systemd, whole machine | `sudo ./sexy-oom install-system` | All processes of all users and of root. A soft limit for the apps of every user. |
