@@ -541,6 +541,8 @@ Three scenarios are about a machine that hangs, or only looks like it, far above
 
 The runs with a slow fill also turned up a fault in the soft limit. While tasks stall below the reserve, the limit gets half a percent of RAM back. With less than 6.25 GiB that was no whole number of pages, the kernel rounded it, and the user service took its own limit for somebody else's from then on. The limit then stayed where it was although RAM was free again. With the fix the same run keeps moving the limit.
 
+The scenario `reinstall` installs for one user right after a removal, which 1.0.2 refused with `A sexy-oom unit already exists`: systemd still had the old unit or the slice of `--only-run` in memory. I ran it on Fedora.
+
 What these tests do not show:
 
 - A hang without a soft limit on the apps. In the machine I could not keep one above the line that way: available RAM ran down to the line, and the cases for the line and for a fast fall acted. How often a real desktop hangs above the line I do not know.

@@ -39,12 +39,18 @@ pub(super) fn check(mode: Mode, paths: &Paths) -> Result<()> {
     }
     if mode.systemd() {
         check_version(&ctl(&["show", "-p", "Version", "--value"])?)?;
+        // After a removal systemd can still have the old unit in memory, after
+        // uninstall-system every user manager does. A reload makes it forget.
+        ctl(&["daemon-reload"])?;
         for op in ["list-units", "list-unit-files"] {
+            // The slice of --only-run stays loaded after a removal, also with programs
+            // in it. It only belongs to somebody else if there is a unit file for it.
+            let slice = mode == Mode::Private && op == "list-unit-files";
             let entries = ctl(&[op, "--all", "--plain", "--no-legend"])?;
             if entries
                 .lines()
                 .filter_map(|line| line.split_whitespace().next())
-                .any(|x| x == SERVICE || (mode == Mode::Private && x == mode.name()))
+                .any(|x| x == SERVICE || (slice && x == mode.name()))
             {
                 return err("A sexy-oom unit already exists");
             }
